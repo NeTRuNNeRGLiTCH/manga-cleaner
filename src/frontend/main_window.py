@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import cv2
@@ -23,6 +24,7 @@ from src.utils import i18n
 from src.backend.batch_engine import BatchEngine
 from src.backend.model_manager import MODEL_SPECS, ModelManager
 from src.frontend.batch_setup_dialog import BatchSetupDialog
+from src.frontend.export_format_dialog import ExportFormatDialog
 from src.frontend.model_manager_dialog import ModelManagerDialog
 from src.frontend.typesetter_panel import TypesetterPanel
 from src.frontend.project_reset import ProjectResetController
@@ -36,6 +38,9 @@ class PageState(Enum):
     MODIFIED = auto()
     WAITING = auto()
     READY = auto()
+    OCR_DONE = auto()
+    EXPORTED = auto()
+    PENDING_DIALOGUES = auto()
     ERROR = auto()
 
 
@@ -70,6 +75,7 @@ class MainWindow(QMainWindow):
         self.image_sessions = {}
         self.pending_page_texts = {}  # Single source of truth for unplaced .txt dialogues
         self.page_states = {}
+        self._pending_dialogue_previous_states = {}
         self.task_queue = []
         self.total_tasks = 0
         self.completed_tasks = 0
@@ -88,7 +94,7 @@ class MainWindow(QMainWindow):
     def prompt_model_setup_on_first_run(self):
         """Offer optional model downloads once when the application has no models."""
         missing = [key for key in MODEL_SPECS if not ModelManager.is_available(key)]
-        marker_path = os.path.join(Paths.CACHE, "model_setup_prompted")
+        marker_path = os.path.join(Paths.CACHE, "MC_model_setup_prompted")
         if not missing or os.path.exists(marker_path):
             return
 
@@ -242,10 +248,15 @@ class MainWindow(QMainWindow):
         self.btn_batch = QPushButton(tr("main.run_batch_process"))
         self.btn_batch.setObjectName("ActionBtn")
         self.btn_batch.clicked.connect(self.on_start_batch)
+        self.btn_export_images = QPushButton(tr("main.export_images"))
+        self.btn_export_images.setObjectName("ExportImageBtn")
+        self.btn_export_images.setFixedHeight(32)
+        self.btn_export_images.clicked.connect(self.on_export_images)
         
         lp_lay.addLayout(header_lay)
         lp_lay.addWidget(self.file_list)
         lp_lay.addWidget(self.btn_batch)
+        lp_lay.addWidget(self.btn_export_images)
 
         #/////////////////////////////////#
         #             CANVAS              #
@@ -406,6 +417,21 @@ class MainWindow(QMainWindow):
         main_lay.addWidget(split, 1)
 
         self.set_category("CLEANER")
+        self._restore_bridge_listener_preference()
+
+    def _restore_bridge_listener_preference(self):
+        """Start the saved local listener at launch without switching workspaces."""
+        settings_path = os.path.join(Paths.CACHE, "MC_bridge_settings.json")
+        try:
+            with open(settings_path, "r", encoding="utf-8") as file:
+                listen_enabled = json.load(file).get("listen_enabled", False)
+        except (OSError, json.JSONDecodeError, AttributeError):
+            listen_enabled = False
+        if listen_enabled is True and self.translator_page is None:
+            from src.backend.translator import TranslatorPanel
+
+            self.translator_page = TranslatorPanel(self)
+            self.translator_layout.addWidget(self.translator_page)
 
     #/////////////////////////////////#
     #    CATEGORY & TOOL SWITCHING    #
@@ -745,6 +771,7 @@ class MainWindow(QMainWindow):
             self.canvas.set_locked(self.current_img_path in locked_paths)
         else:
             self.canvas.set_locked(False)
+        self.btn_export_images.setEnabled(not self.is_batching)
 
     def _update_queue_ui(self):
         """Refresh labels and progress indicators for queued processing tasks."""
@@ -791,8 +818,7 @@ class MainWindow(QMainWindow):
         item = self.task_queue.pop(0)
         source_path = item["path"]
         
-        self.page_states[source_path] = PageState.WAITING
-        self.file_list.update_item_state(source_path, "waiting")
+        self._set_page_state(source_path, PageState.WAITING)
 
         self.setCursor(Qt.WaitCursor)
         self.worker_thread = QThread()
@@ -828,8 +854,7 @@ class MainWindow(QMainWindow):
         task_args = getattr(self.worker, "args", None)
         was_batching = self.is_batching
         if source_path:
-            self.page_states[source_path] = PageState.ERROR
-            self.file_list.update_item_state(source_path, "error")
+            self._set_page_state(source_path, PageState.ERROR)
 
         self.stop_thread()
         self.is_batching = False
@@ -867,9 +892,13 @@ class MainWindow(QMainWindow):
         source_path = getattr(self.worker, 'source_path', self.current_img_path)
         is_active = (source_path == self.current_img_path)
 
-        new_state = PageState.READY if task == "clean" else PageState.MODIFIED
-        self.page_states[source_path] = new_state
-        self.file_list.update_item_state(source_path, new_state.name.lower())
+        if task == "clean":
+            new_state = PageState.READY
+        elif task == "ocr":
+            new_state = PageState.OCR_DONE
+        else:
+            new_state = PageState.MODIFIED
+        self._set_page_state(source_path, new_state)
 
         if task == "clean":
             self.completed_lama_tasks += 1
@@ -964,15 +993,21 @@ class MainWindow(QMainWindow):
             self.pending_page_texts[self.current_img_path] = list(self.canvas.pending_texts)
 
         pages_with_pending = []
+        paths_with_pending = []
         total_pending_lines = 0
         for p in target_paths:
             q = self.pending_page_texts.get(p, [])
             if q:
                 pages_with_pending.append(os.path.basename(p))
+                paths_with_pending.append(p)
                 total_pending_lines += len(q)
 
         if not pages_with_pending:
             return True
+
+        # Keep the warning visible in Project Assets even after this dialog closes.
+        for path in paths_with_pending:
+            self._mark_pending_dialogues(path)
 
         preview = ", ".join(pages_with_pending[:5])
         if len(pages_with_pending) > 5:
@@ -995,8 +1030,7 @@ class MainWindow(QMainWindow):
             index = self.batch_engine.current_index
             if index < len(self.batch_engine.files):
                 failed_path = self.batch_engine.files[index]
-                self.page_states[failed_path] = PageState.ERROR
-                self.file_list.update_item_state(failed_path, "error")
+                self._set_page_state(failed_path, PageState.ERROR)
 
             logger.error(f"Batch export failed: {exc}")
             self.is_batching = False
@@ -1019,7 +1053,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.Accepted:
             return
 
-        scan_choice, fmt = dialog.get_results()
+        scan_choice = dialog.get_result()
         if scan_choice == "Transparency Scan": self.batch_scan_type = "transparency"
         elif scan_choice == "Mask": self.batch_scan_type = "mask"
         elif scan_choice == "none": self.batch_scan_type = "none"
@@ -1035,15 +1069,12 @@ class MainWindow(QMainWindow):
             self.chk_all.setChecked(True)
             paths = [self.file_list.item(i).data(Qt.UserRole) for i in range(self.file_list.count())]
 
-        if not self._confirm_unplaced_texts(paths):
-            return
-
         required_model = {"Mask": "lama", "OCR Scan": "ocr"}.get(scan_choice)
         if required_model and not self.ensure_model_available(required_model):
             return
 
         try:
-            self.batch_engine.initialize_batch(paths, fmt)
+            self.batch_engine.initialize_batch(paths, "none")
         except OSError as exc:
             logger.error(f"Could not initialize batch export: {exc}")
             QMessageBox.critical(
@@ -1056,6 +1087,50 @@ class MainWindow(QMainWindow):
         self.is_batching = True
         if self.batch_scan_type == "mask":
             self.total_lama_tasks += len(paths)
+        self.step_batch()
+        self._check_lock_state()
+
+    def on_export_images(self):
+        """Export the selected project pages, or all pages if none are selected."""
+        if self.file_list.count() == 0 or self.is_batching:
+            return
+
+        dialog = ExportFormatDialog(self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        export_format = dialog.get_format()
+        if not export_format:
+            return
+
+        paths = []
+        for index in range(self.file_list.count()):
+            item = self.file_list.item(index)
+            if item.checkState() == Qt.Checked:
+                paths.append(item.data(Qt.UserRole))
+
+        if not paths:
+            self.chk_all.setChecked(True)
+            paths = [
+                self.file_list.item(index).data(Qt.UserRole)
+                for index in range(self.file_list.count())
+            ]
+
+        if not self._confirm_unplaced_texts(paths):
+            return
+
+        try:
+            self.batch_engine.initialize_batch(paths, export_format)
+        except OSError as exc:
+            logger.error(f"Could not initialize image export: {exc}")
+            QMessageBox.critical(
+                self,
+                tr("main.batch_save_failed_title"),
+                tr("main.batch_save_failed", error=str(exc)),
+            )
+            return
+
+        self.batch_scan_type = "none"
+        self.is_batching = True
         self.step_batch()
         self._check_lock_state()
 
@@ -1083,13 +1158,16 @@ class MainWindow(QMainWindow):
 
             if self.batch_scan_type == "none":
                 img_cv = self._get_final_img_for_path(path)
-                
-                self.page_states[path] = PageState.READY
-                self.file_list.update_item_state(path, "ready")
+
+                is_exporting = self.batch_engine.export_format not in (None, "", "none")
+                if not is_exporting:
+                    self._set_page_state(path, PageState.READY)
                 self._update_queue_ui()
-                
+
                 is_last = self._save_batch_current(img_cv)
                 if is_last is None: return
+                if is_exporting:
+                    self._set_page_state(path, PageState.EXPORTED)
                 if is_last: self.finalize_batch()
                 else: QTimer.singleShot(0, self.step_batch)
                 return
@@ -1104,8 +1182,7 @@ class MainWindow(QMainWindow):
 
                 if not np.any(mask_gray):
                     self.total_lama_tasks -= 1
-                    self.page_states[path] = PageState.READY
-                    self.file_list.update_item_state(path, "ready")
+                    self._set_page_state(path, PageState.READY)
                     self._update_queue_ui()
                     
                     is_last = self._save_batch_current(self._get_final_img_for_path(path))
@@ -1151,6 +1228,7 @@ class MainWindow(QMainWindow):
         if p:
             self.image_sessions.clear()
             self.pending_page_texts.clear()
+            self._pending_dialogue_previous_states.clear()
             self.page_states.clear()
             self.file_list.clear()
             self.canvas.clear_texts()
@@ -1161,17 +1239,57 @@ class MainWindow(QMainWindow):
                     full_path = os.path.join(p, f)
                     self.page_states[full_path] = PageState.UNMODIFIED
                     self.file_list.add_file(full_path)
+            if not self.page_states:
+                QMessageBox.warning(
+                    self,
+                    tr("translator.notice"),
+                    tr("main.no_compatible_images_detected"),
+                )
             if self.stitcher_page is not None:
                 self.stitcher_page.clear_blocks()
             if self.translator_page is not None:
                 self.translator_page.refresh_active_page_preview()
 
+    def _page_has_pending_dialogues(self, path):
+        """Return whether a page still has unplaced script dialogue lines."""
+        if path == self.current_img_path:
+            return bool(self.canvas.pending_texts)
+        return bool(self.pending_page_texts.get(path, []))
+
+    def _set_page_state(self, path, state):
+        """Set a page's underlying state while keeping an active queue warning visible."""
+        if path in self._pending_dialogue_previous_states:
+            if self._page_has_pending_dialogues(path):
+                self._pending_dialogue_previous_states[path] = state
+                state = PageState.PENDING_DIALOGUES
+            else:
+                self._pending_dialogue_previous_states.pop(path, None)
+        self.page_states[path] = state
+        self.file_list.update_item_state(path, state.name.lower())
+
+    def _mark_pending_dialogues(self, path):
+        """Show a persistent warning state while a page has unplaced script dialogues."""
+        if path not in self._pending_dialogue_previous_states:
+            self._pending_dialogue_previous_states[path] = self.page_states.get(path, PageState.UNMODIFIED)
+        self.page_states[path] = PageState.PENDING_DIALOGUES
+        self.file_list.update_item_state(path, PageState.PENDING_DIALOGUES.name.lower())
+
+    def _sync_pending_dialogue_state(self, path):
+        """Keep the warning icon while queues remain, then restore the previous page state."""
+        if path not in self._pending_dialogue_previous_states:
+            return
+        if self._page_has_pending_dialogues(path):
+            self.page_states[path] = PageState.PENDING_DIALOGUES
+            self.file_list.update_item_state(path, PageState.PENDING_DIALOGUES.name.lower())
+            return
+        previous_state = self._pending_dialogue_previous_states.pop(path)
+        self.page_states[path] = previous_state
+        self.file_list.update_item_state(path, previous_state.name.lower())
+
     def mark_current_modified(self):
         """Mark the active page as modified and update its project status."""
         if self.current_img_path:
-            if self.page_states.get(self.current_img_path) != PageState.MODIFIED:
-                self.page_states[self.current_img_path] = PageState.MODIFIED
-                self.file_list.update_item_state(self.current_img_path, "modified")
+            self._set_page_state(self.current_img_path, PageState.MODIFIED)
 
     def on_file_clicked(self, it):
         """Load the selected project image and restore its page-specific state."""
@@ -1191,11 +1309,13 @@ class MainWindow(QMainWindow):
         # 2. Fetch incoming page's pending script queue BEFORE any canvas signals fire!
         incoming_pending = list(self.pending_page_texts.get(path_real, []))
         self.current_img_path = path_real
+        image_loaded = False
 
         if path_real in self.image_sessions:
             session = self.image_sessions[path_real]
             self.history = session["history"]
             self.canvas.set_image(session["img"])
+            image_loaded = True
             self.canvas.mask = session["mask"].copy()
             self.canvas.update_mask_display()
             self.canvas.pending_texts = incoming_pending
@@ -1205,6 +1325,7 @@ class MainWindow(QMainWindow):
             img = cv2.imdecode(img_data, cv2.IMREAD_UNCHANGED)
 
             if img is not None:
+                image_loaded = True
                 if len(img.shape) == 2: img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
                 elif len(img.shape) == 3 and img.shape[2] == 4: img = cv2.cvtColor(img, cv2.COLOR_BGRA2RGBA)
                 else: img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
@@ -1227,6 +1348,14 @@ class MainWindow(QMainWindow):
             else:
                 QMessageBox.warning(self, tr("main.load_error"), tr("main.the_file_is_corrupted_or_cannot", basename=os.path.basename(path_real)))
                 logger.error(f"Failed to decode image: {path_real}")
+
+        if image_loaded:
+            QTimer.singleShot(
+                0,
+                lambda: self.canvas.verticalScrollBar().setValue(
+                    self.canvas.verticalScrollBar().minimum()
+                ),
+            )
                 
         self._check_lock_state()
         if self.translator_page is not None:
@@ -1254,6 +1383,8 @@ class MainWindow(QMainWindow):
             is_success, im_buf_arr = cv2.imencode(ext, img_out)
             if is_success:
                 im_buf_arr.tofile(path)
+                if self.current_img_path:
+                    self._set_page_state(self.current_img_path, PageState.EXPORTED)
 
     def on_editor_bridge(self, target="photoshop"):
         """Send the current page to the selected external editor."""

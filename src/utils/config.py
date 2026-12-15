@@ -8,7 +8,7 @@ from src.utils.paths import Paths
 
 class Config:
     APP_NAME = "MANGA-CLEANER STUDIO"
-    VERSION = "3.4.3"
+    VERSION = "3.4.4 BETA 1"
 
     # Deep Obsidian Theme
     COLOR_BG = "#0b0b0e"
@@ -22,7 +22,7 @@ class Config:
     MAX_HISTORY = 20
     DEFAULT_TILE_WIDTH = 1024 
 
-    _ID_FILE = os.path.join(Paths.CACHE, "batch_id.json")
+    _ID_FILE = os.path.join(Paths.CACHE, "MC_batch_id.json")
 
     @staticmethod
     def get_next_batch_id():

@@ -75,6 +75,10 @@ class FileListWidget(QListWidget):
             item = self.item(i)
             if item.data(Qt.UserRole) == full_path:
                 item.setData(Qt.UserRole + 1, state_name)
+                if state_name == "pending_dialogues":
+                    item.setToolTip(tr("main.pending_dialogues_status"))
+                else:
+                    item.setToolTip("")
                 break
 
 class ColorSwatchButton(QPushButton):

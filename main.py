@@ -44,7 +44,7 @@ def main():
     i18n.init(
         bundled_dir=Paths.LOCALES_BUNDLED,
         user_dir=Paths.LOCALES_USER,
-        settings_path=os.path.join(Paths.CACHE, "settings.json"),
+        settings_path=os.path.join(Paths.CACHE, "MC_settings.json"),
         system_locale=QLocale.system().name(),
     )
     

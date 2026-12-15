@@ -53,7 +53,7 @@ Manga Cleaner Studio unifies the complete scanlation pipeline into four speciali
 ### 2. 🔤 Typesetter Workspace (Typography & Styling)
 * **Interactive Transform Gizmo:** Center-locked scaling corner handles prevent coordinate drift while resizing. Horizontal handles adjust word-wrap boundary width, and the top handle controls free rotation (hold `Shift` to snap to 15° increments).
 * **Vector Outside Stroke:** Renders a clean outer outline beneath the letter fill with adjustable pixel width and alpha opacity. Includes one-click fill/stroke color swapping (`⇄`).
-* **Font Manager & Preset Cache:** Search system fonts by family or alias, filter to favorites with **★ Only**, and assign custom use-case aliases (e.g., `★ Shout [Wild Words]`). Preferences persist automatically in `cache/font_presets.json`.
+* **Font Manager & Preset Cache:** Search system fonts by family or alias, filter to favorites with **★ Only**, and assign custom use-case aliases (e.g., `★ Shout [Wild Words]`). Preferences persist automatically in `cache/MC_font_presets.json`.
 * **Show Outlines Toggle:** Switch between inspection mode (dashed cyan bounding boxes to locate accidental text placed on dark backgrounds) and a clean final preview.
 * **Dual Layer Tracking:** View and center placed text items (`[ ✓ ]`) or review unplaced script dialogues (`[ + ]`) directly within **PAGE TEXT LAYERS**.
 

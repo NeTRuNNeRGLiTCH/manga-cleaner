@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase
@@ -43,14 +42,8 @@ class TypesetterPanel(QWidget):
         self.update_color_swatches()
 
     def _initialize_font_preferences(self):
-        """Prepare font preference state and migrate legacy settings when present."""
-        self.font_prefs_path = os.path.join(Paths.CACHE, "font_presets.json")
-        legacy_path = os.path.join(Paths.BUNDLE_DIR, "font_presets.json")
-        if not os.path.exists(self.font_prefs_path) and os.path.exists(legacy_path):
-            try:
-                shutil.move(legacy_path, self.font_prefs_path)
-            except Exception as exc:
-                logger.warning(f"Could not migrate legacy font presets: {exc}")
+        """Prepare Manga Cleaner font preferences in its namespaced cache file."""
+        self.font_prefs_path = os.path.join(Paths.CACHE, "MC_font_presets.json")
 
         self.favorite_fonts = set()
         self.font_aliases = {}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-labelledby="title">
+  <title id="title">OCR completed successfully</title>
+  <circle cx="50" cy="50" r="46" fill="#12313a" stroke="#1a1a20" stroke-width="6"/>
+  <circle cx="50" cy="50" r="36" fill="none" stroke="#00d2ff" stroke-width="5"/>
+  <path d="M22 50c8-12 18-18 28-18s20 6 28 18c-8 12-18 18-28 18S30 62 22 50Z" fill="none" stroke="#f4fbff" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="50" cy="50" r="9" fill="#00d2ff"/>
+  <circle cx="75" cy="75" r="17" fill="#12313a" stroke="#57f2b3" stroke-width="4"/>
+  <path d="m67 75 6 6 11-13" fill="none" stroke="#57f2b3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

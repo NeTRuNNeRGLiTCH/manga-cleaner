@@ -1,10 +1,8 @@
-<svg width="600" height="600" xmlns="http://www.w3.org/2000/svg">
-  <title>Layer 1</title>
-  <path fill="#444" stroke="#000" opacity="undefined" d="M299.763 599.525C134.148 599.525 0 465.378 0 299.763S134.148 0 299.763 0s299.762 134.148 299.762 299.763-134.147 299.762-299.762 299.762z"/>
-  <path fill="#1e1e1e" stroke="#000" opacity="undefined" d="M299.763 599.525C134.148 599.525 0 465.378 0 299.763S134.148 0 299.763 0s299.762 134.148 299.762 299.763-134.147 299.762-299.762 299.762z"/>
-  <path fill="#ff0" opacity="undefined" d="M300 574.068C150.116 574.068 28.71 451.42 28.71 300S150.115 25.932 300 25.932 571.29 148.58 571.29 300 449.885 574.068 300 574.068z" stroke="#000"/>
-  <path stroke="#000" fill="#0f0" d="M-94 177.2h4v143h-4z"/>
-  <path fill="#fff" d="M263.144 74.874h73.713v250.728h-73.713z"/>
-  <path fill="#fff" d="m262.632 325.917 36.496-64.044 164.604 93.8-36.496 64.045z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-labelledby="title">
+  <title id="title">AI task in progress</title>
+  <circle cx="50" cy="50" r="46" fill="#ffd600" stroke="#1a1a20" stroke-width="6"/>
+  <path d="M33 23h34M33 77h34" fill="none" stroke="#1a1a20" stroke-width="7" stroke-linecap="round"/>
+  <path d="M39 27c0 12 11 15 11 23S39 61 39 73M61 27c0 12-11 15-11 23s11 11 11 23" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+  <path d="M42 31h16c0 5-4 8-8 11-4-3-8-6-8-11Z" fill="#ffffff"/>
+  <path d="M42 69h16c0-5-4-8-8-11-4 3-8 6-8 11Z" fill="#00d2ff"/>
 </svg>
-

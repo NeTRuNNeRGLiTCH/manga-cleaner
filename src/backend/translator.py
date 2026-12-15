@@ -1,17 +1,21 @@
+import json
 import os
 import re
-import subprocess
+import time
 import unicodedata
+import uuid
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
+    QApplication, QDialog, QDialogButtonBox, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QListWidget, QListWidgetItem, 
-    QFileDialog, QMessageBox, QCheckBox, QComboBox, QInputDialog
+    QFileDialog, QMessageBox, QCheckBox
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from src.utils.config import Config
 from src.utils.paths import Paths
 from src.utils.logger import logger
 from src.utils.i18n import tr
+from src.backend import cleaner_bridge
 
 
 def _nfc(s: str) -> str:
@@ -130,9 +134,22 @@ class TranslatorPanel(QWidget):
         # Base translations path (shared with MangaTranslate)
         self.translations_root = getattr(Paths, "TRANSLATIONS", os.path.join(Paths.BUNDLE_DIR, "translations"))
         os.makedirs(self.translations_root, exist_ok=True)
+        self.favorite_folder_config_path = os.path.join(Paths.CACHE, "MC_traslate.json")
+        self.favorite_txt_folder = self._load_favorite_txt_folder()
+        self.bridge_config_path = os.path.join(Paths.CACHE, "MC_bridge_settings.json")
+        self.bridge_server = None
+        self._bridge_seen_requests = {}
+        self._bridge_buffers = {}
+        self._bridge_socket_timers = {}
+        self.bridge_listening_enabled = self._load_bridge_listening_setting()
         
         self.init_ui()
-        self.refresh_series_folders()
+        self.chk_bridge_listening.toggled.connect(self.set_bridge_listening)
+        self.chk_bridge_listening.setChecked(self.bridge_listening_enabled)
+        self._set_bridge_status(self.bridge_listening_enabled)
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._shutdown_bridge_listener)
 
     def init_ui(self):
         lay = QVBoxLayout(self)
@@ -158,50 +175,38 @@ class TranslatorPanel(QWidget):
         self.btn_gen_txt.clicked.connect(self.on_generate_template)
         lay.addWidget(self.btn_gen_txt)
 
-        # --- SECTION 2: TRANSLATIONS FOLDER HIERARCHY ---
+        # --- SECTION 2: IMPORT A TRANSLATION SCRIPT ---
         lbl_imp = QLabel(tr("translator.2_translation_script_source"))
         lbl_imp.setStyleSheet(f"color: {Config.COLOR_TEXT_DIM}; font-size: 9px; font-weight: bold; margin-top: 6px;")
         lay.addWidget(lbl_imp)
 
-        # Series Subfolder Row
-        row_series = QHBoxLayout()
-        lbl_series = QLabel(tr("translator.series"))
-        lbl_series.setStyleSheet(f"color: {Config.COLOR_TEXT_DIM}; font-size: 10px; min-width: 42px;")
-        
-        self.combo_series_folder = QComboBox()
-        self.combo_series_folder.setToolTip(tr("translator.select_series_folder_inside_translations"))
-        self.combo_series_folder.currentIndexChanged.connect(self._on_series_folder_changed)
+        row_import = QHBoxLayout()
+        self.btn_browse_txt = QPushButton(tr("translator.browse_txt"))
+        self.btn_browse_txt.setToolTip(tr("translator.open_file_dialog_to_import_a"))
+        self.btn_browse_txt.setFixedHeight(34)
+        self.btn_browse_txt.clicked.connect(self.on_import_script_dialog)
+        row_import.addWidget(self.btn_browse_txt, 1)
 
-        self.btn_new_series_folder = QPushButton("➕")
-        self.btn_new_series_folder.setToolTip(tr("translator.create_new_series_folder_in_translations"))
-        self.btn_new_series_folder.setFixedSize(26, 24)
-        self.btn_new_series_folder.setStyleSheet("background-color: #1e1e28; border: 1px solid #333342; font-size: 11px;")
-        self.btn_new_series_folder.clicked.connect(self.on_create_new_series_folder)
+        self.btn_choose_favorite_folder = QPushButton("📁")
+        self.btn_choose_favorite_folder.setToolTip(tr("translator.choose_favorite_txt_folder"))
+        self.btn_choose_favorite_folder.setFixedSize(34, 34)
+        self.btn_choose_favorite_folder.clicked.connect(self.on_choose_favorite_txt_folder)
+        row_import.addWidget(self.btn_choose_favorite_folder)
+        lay.addLayout(row_import)
 
-        self.btn_open_folder = QPushButton("📁")
-        self.btn_open_folder.setToolTip(tr("translator.open_selected_series_folder_in_file"))
-        self.btn_open_folder.setFixedSize(26, 24)
-        self.btn_open_folder.setStyleSheet("background-color: #1e1e28; border: 1px solid #333342; font-size: 11px;")
-        self.btn_open_folder.clicked.connect(self.on_open_translations_folder)
+        self.lbl_favorite_folder = QLabel()
+        self.lbl_favorite_folder.setWordWrap(True)
+        self.lbl_favorite_folder.setStyleSheet(f"color: {Config.COLOR_TEXT_DIM}; font-size: 9px;")
+        lay.addWidget(self.lbl_favorite_folder)
+        self._refresh_favorite_folder_label()
 
-        row_series.addWidget(lbl_series)
-        row_series.addWidget(self.combo_series_folder, 1)
-        row_series.addWidget(self.btn_new_series_folder)
-        row_series.addWidget(self.btn_open_folder)
-        lay.addLayout(row_series)
-
-        # Script File Selector Row
-        row_script_sel = QHBoxLayout()
-        lbl_pick = QLabel(tr("translator.script"))
-        lbl_pick.setStyleSheet(f"color: {Config.COLOR_TEXT_DIM}; font-size: 10px; min-width: 42px;")
-        
-        self.combo_folder_scripts = QComboBox()
-        self.combo_folder_scripts.setToolTip(tr("translator.scripts_txt_available_in_the_selected"))
-        self.combo_folder_scripts.activated.connect(self.on_folder_script_selected)
-
-        row_script_sel.addWidget(lbl_pick)
-        row_script_sel.addWidget(self.combo_folder_scripts, 1)
-        lay.addLayout(row_script_sel)
+        self.chk_bridge_listening = QCheckBox(tr("translator.bridge_listen"))
+        self.chk_bridge_listening.setToolTip(tr("translator.bridge_listen_tooltip"))
+        self.chk_bridge_listening.setStyleSheet(f"color: {Config.COLOR_TEXT}; font-size: 10px;")
+        lay.addWidget(self.chk_bridge_listening)
+        self.lbl_bridge_status = QLabel()
+        self.lbl_bridge_status.setStyleSheet(f"color: {Config.COLOR_TEXT_DIM}; font-size: 9px;")
+        lay.addWidget(self.lbl_bridge_status)
 
         # Options Checkboxes
         self.chk_match_brackets = QCheckBox(tr("translator.match_pages_by_filename_brackets"))
@@ -216,23 +221,6 @@ class TranslatorPanel(QWidget):
         self.chk_clear_existing.setChecked(True)
         self.chk_clear_existing.setStyleSheet(f"color: {Config.COLOR_TEXT}; font-size: 10px;")
         lay.addWidget(self.chk_clear_existing)
-
-        # Action Buttons Row (Import Selected / Browse File)
-        row_import_btns = QHBoxLayout()
-        self.btn_load_selected_txt = QPushButton(tr("translator.import_selected"))
-        self.btn_load_selected_txt.setObjectName("PrimaryBtn")
-        self.btn_load_selected_txt.setToolTip(tr("translator.load_and_queue_dialogues_from_the"))
-        self.btn_load_selected_txt.setFixedHeight(34)
-        self.btn_load_selected_txt.clicked.connect(self.on_import_selected_script)
-
-        self.btn_browse_txt = QPushButton(tr("translator.browse_txt"))
-        self.btn_browse_txt.setToolTip(tr("translator.open_file_dialog_to_import_a"))
-        self.btn_browse_txt.setFixedHeight(34)
-        self.btn_browse_txt.clicked.connect(self.on_import_script_dialog)
-
-        row_import_btns.addWidget(self.btn_load_selected_txt, 1)
-        row_import_btns.addWidget(self.btn_browse_txt, 1)
-        lay.addLayout(row_import_btns)
 
         # Unload / Clear Script from Memory Button
         self.btn_unload_script = QPushButton(tr("translator.unload_script_from_memory"))
@@ -271,89 +259,272 @@ class TranslatorPanel(QWidget):
         row_actions.addWidget(self.btn_go_typeset, 1)
         lay.addLayout(row_actions)
 
-    # --- TRANSLATIONS HIERARCHY METHODS ---
-    def refresh_series_folders(self):
-        """Populates the series combo with translations/ and its series subdirectories."""
-        current_data = self.combo_series_folder.currentData()
-        self.combo_series_folder.blockSignals(True)
-        self.combo_series_folder.clear()
+    def _load_bridge_listening_setting(self) -> bool:
+        try:
+            with open(self.bridge_config_path, "r", encoding="utf-8") as file:
+                value = json.load(file).get("listen_enabled", False)
+            return value if isinstance(value, bool) else False
+        except (OSError, json.JSONDecodeError, AttributeError):
+            return False
 
-        base_dir = self.translations_root
-        self.combo_series_folder.addItem(tr("translator.root_translations"), base_dir)
+    def _save_bridge_listening_setting(self, enabled: bool):
+        try:
+            os.makedirs(os.path.dirname(self.bridge_config_path), exist_ok=True)
+            temporary_path = self.bridge_config_path + ".tmp"
+            with open(temporary_path, "w", encoding="utf-8") as file:
+                json.dump({"listen_enabled": bool(enabled)}, file, indent=2)
+            os.replace(temporary_path, self.bridge_config_path)
+        except OSError as error:
+            logger.warning(f"[TRANSLATOR] Could not save bridge setting: {error}")
 
-        natural_key = lambda name: [int(s) if s.isdigit() else s.lower() for s in re.split(r"(\d+)", name)]
-        if os.path.exists(base_dir):
-            subdirs = [d for d in os.listdir(base_dir) if os.path.isdir(os.path.join(base_dir, d))]
-            for d in sorted(subdirs, key=natural_key):
-                sub_path = os.path.join(base_dir, d)
-                self.combo_series_folder.addItem(f"📂 {d}", sub_path)
-
-        idx = self.combo_series_folder.findData(current_data)
-        if idx >= 0:
-            self.combo_series_folder.setCurrentIndex(idx)
-        else:
-            self.combo_series_folder.setCurrentIndex(0)
-
-        self.combo_series_folder.blockSignals(False)
-        self.refresh_scripts_for_selected_series()
-
-    def get_selected_series_dir(self) -> str:
-        data = self.combo_series_folder.currentData()
-        if data and os.path.exists(data):
-            return data
-        return self.translations_root
-
-    def _on_series_folder_changed(self):
-        self.refresh_scripts_for_selected_series()
-
-    def refresh_scripts_for_selected_series(self):
-        """Populates .txt files strictly belonging to the active series without auto-importing."""
-        target_dir = self.get_selected_series_dir()
-
-        self.combo_folder_scripts.blockSignals(True)
-        self.combo_folder_scripts.clear()
-        self.combo_folder_scripts.addItem(tr("translator.select_script"), "")
-
-        if os.path.exists(target_dir):
-            natural_key = lambda name: [int(s) if s.isdigit() else s.lower() for s in re.split(r"(\d+)", name)]
-            txt_files = [
-                f for f in os.listdir(target_dir) 
-                if f.lower().endswith(".txt") and os.path.isfile(os.path.join(target_dir, f))
-            ]
-            for fname in sorted(txt_files, key=natural_key):
-                full_path = os.path.join(target_dir, fname)
-                self.combo_folder_scripts.addItem(fname, full_path)
-
-        self.combo_folder_scripts.setCurrentIndex(0)
-        self.combo_folder_scripts.blockSignals(False)
-
-    def on_create_new_series_folder(self):
-        folder_name, ok = QInputDialog.getText(
-            self, tr("translator.new_series_folder"), tr("translator.enter_series_comic_title_name")
+    def _set_bridge_status(self, enabled: bool):
+        self.lbl_bridge_status.setText(
+            tr("translator.bridge_listening") if enabled
+            else tr("translator.bridge_not_listening")
         )
-        if ok and folder_name.strip():
-            clean_name = re.sub(r'[\\/*?:"<>|]', "", folder_name.strip())
-            new_path = os.path.join(self.translations_root, clean_name)
-            os.makedirs(new_path, exist_ok=True)
-            self.refresh_series_folders()
-            idx = self.combo_series_folder.findData(new_path)
-            if idx >= 0:
-                self.combo_series_folder.setCurrentIndex(idx)
 
-    def on_folder_script_selected(self, index: int):
-        if index <= 0:
-            return
-        selected_path = self.combo_folder_scripts.itemData(index)
-        if selected_path and os.path.exists(selected_path):
-            self.import_script_from_path(selected_path)
-
-    def on_open_translations_folder(self):
-        folder = self.get_selected_series_dir()
-        os.makedirs(folder, exist_ok=True)
-        if os.name == "nt":
-            os.startfile(folder)
+    def set_bridge_listening(self, enabled: bool):
+        enabled = bool(enabled)
+        if enabled:
+            server = QLocalServer(self)
+            try:
+                server.setSocketOptions(QLocalServer.UserAccessOption)
+            except (AttributeError, TypeError):
+                pass
+            server.newConnection.connect(self._accept_bridge_connections)
+            if not server.listen(cleaner_bridge.ENDPOINT_NAME):
+                error_text = server.errorString()
+                server.deleteLater()
+                self.chk_bridge_listening.blockSignals(True)
+                self.chk_bridge_listening.setChecked(False)
+                self.chk_bridge_listening.blockSignals(False)
+                self.bridge_listening_enabled = False
+                self._set_bridge_status(False)
+                self._save_bridge_listening_setting(False)
+                QMessageBox.warning(
+                    self,
+                    tr("translator.bridge_title"),
+                    tr("translator.bridge_listen_error", error=error_text),
+                )
+                return
+            self.bridge_server = server
         else:
-            subprocess.Popen(["xdg-open", folder])
+            self._shutdown_bridge_listener()
+
+        self.bridge_listening_enabled = enabled
+        self._set_bridge_status(enabled)
+        self._save_bridge_listening_setting(enabled)
+
+    def _shutdown_bridge_listener(self):
+        server = self.bridge_server
+        self.bridge_server = None
+        if server is None:
+            return
+        server.close()
+        for socket in server.findChildren(QLocalSocket):
+            socket.disconnectFromServer()
+        server.deleteLater()
+
+    def _accept_bridge_connections(self):
+        if self.bridge_server is None:
+            return
+        while self.bridge_server.hasPendingConnections():
+            socket = self.bridge_server.nextPendingConnection()
+            if socket is None:
+                continue
+            if len(self._bridge_buffers) >= 4:
+                socket.disconnected.connect(socket.deleteLater)
+                self._reply_to_bridge(socket, False, "server_busy")
+                continue
+            self._bridge_buffers[id(socket)] = bytearray()
+            timer = QTimer(socket)
+            timer.setSingleShot(True)
+            timer.timeout.connect(lambda s=socket: self._expire_bridge_connection(s))
+            timer.start(10_000)
+            self._bridge_socket_timers[id(socket)] = timer
+            socket.readyRead.connect(lambda s=socket: self._read_bridge_message(s))
+            socket.disconnected.connect(lambda s=socket: self._cleanup_bridge_socket(s))
+
+    def _expire_bridge_connection(self, socket):
+        if id(socket) not in self._bridge_buffers:
+            return
+        self._reply_to_bridge(socket, False, "request_timeout")
+
+    def _cleanup_bridge_socket(self, socket):
+        self._bridge_buffers.pop(id(socket), None)
+        timer = self._bridge_socket_timers.pop(id(socket), None)
+        if timer is not None:
+            timer.stop()
+        socket.deleteLater()
+
+    @staticmethod
+    def _reply_to_bridge(socket, ok: bool, status: str):
+        response = json.dumps({"ok": ok, "status": status}, separators=(",", ":"))
+        socket.write((response + "\n").encode("utf-8"))
+        socket.flush()
+        QTimer.singleShot(100, socket.disconnectFromServer)
+
+    def _read_bridge_message(self, socket):
+        buffer = self._bridge_buffers.get(id(socket))
+        if buffer is None:
+            return
+        timer = self._bridge_socket_timers.get(id(socket))
+        if timer is not None:
+            timer.start(10_000)
+        buffer.extend(bytes(socket.readAll()))
+        if len(buffer) > cleaner_bridge.MAX_MESSAGE_BYTES:
+            self._reply_to_bridge(socket, False, "message_too_large")
+            socket.disconnectFromServer()
+            return
+        newline_index = buffer.find(b"\n")
+        if newline_index < 0:
+            return
+        raw_message = bytes(buffer[:newline_index])
+        if bytes(buffer[newline_index + 1:]).strip():
+            self._reply_to_bridge(socket, False, "multiple_messages_rejected")
+            return
+        if timer is not None:
+            timer.stop()
+        try:
+            message = json.loads(raw_message.decode("utf-8"))
+            self._process_bridge_message(socket, message)
+        except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as error:
+            logger.warning(f"[TRANSLATOR] Rejected malformed local bridge request: {error}")
+            self._reply_to_bridge(socket, False, "invalid_request")
+            socket.disconnectFromServer()
+
+    def _process_bridge_message(self, socket, message):
+        expected_fields = {
+            "source_app", "action", "format", "protocol", "request_id", "created_at",
+            "series", "chapter", "suggested_name", "script", "signature",
+        }
+        if not isinstance(message, dict) or set(message) != expected_fields:
+            self._reply_to_bridge(socket, False, "invalid_request")
+            return
+        if (
+            message.get("source_app") != cleaner_bridge.SOURCE_APP
+            or message.get("action") != cleaner_bridge.ACTION
+            or message.get("format") != cleaner_bridge.FORMAT
+            or message.get("protocol") != cleaner_bridge.PROTOCOL_VERSION
+            or not cleaner_bridge.verify_message(message)
+        ):
+            self._reply_to_bridge(socket, False, "unauthorized_request")
+            return
+
+        now = int(time.time())
+        created_at = message.get("created_at")
+        request_id = message.get("request_id")
+        if not isinstance(created_at, int) or abs(now - created_at) > cleaner_bridge.MAX_CLOCK_SKEW_SECONDS:
+            self._reply_to_bridge(socket, False, "expired_request")
+            return
+        try:
+            request_id = str(uuid.UUID(request_id))
+        except (ValueError, TypeError, AttributeError):
+            self._reply_to_bridge(socket, False, "invalid_request")
+            return
+        self._bridge_seen_requests = {
+            key: timestamp for key, timestamp in self._bridge_seen_requests.items()
+            if now - timestamp <= cleaner_bridge.MAX_CLOCK_SKEW_SECONDS
+        }
+        if request_id in self._bridge_seen_requests:
+            self._reply_to_bridge(socket, False, "duplicate_request")
+            return
+
+        script = message.get("script")
+        series = message.get("series")
+        chapter = message.get("chapter")
+        suggested_name = message.get("suggested_name")
+        if (
+            not isinstance(script, str)
+            or not isinstance(series, str)
+            or not isinstance(chapter, str)
+            or not isinstance(suggested_name, str)
+            or not suggested_name.lower().endswith(".txt")
+            or os.path.basename(suggested_name) != suggested_name
+            or len(script.encode("utf-8")) > cleaner_bridge.MAX_MESSAGE_BYTES
+        ):
+            self._reply_to_bridge(socket, False, "invalid_content")
+            return
+        if not self._get_all_project_paths():
+            self._reply_to_bridge(socket, False, "no_project_loaded")
+            return
+        try:
+            entries = TranslationScriptEngine.parse_script(script)
+        except ValueError:
+            self._reply_to_bridge(socket, False, "invalid_script")
+            return
+        if not any(entry.get("lines") for entry in entries):
+            self._reply_to_bridge(socket, False, "empty_script")
+            return
+
+        self._bridge_seen_requests[request_id] = now
+        self._reply_to_bridge(socket, True, "request_received")
+        self.import_script_text(
+            script,
+            display_name=suggested_name,
+            source_path=None,
+            confirm_import=True,
+            parsed_entries=entries,
+            series=series,
+            chapter=chapter,
+        )
+
+    # --- FAVORITE TRANSLATION SCRIPT FOLDER ---
+    def _load_favorite_txt_folder(self) -> str:
+        """Loads the saved TXT browsing folder or initializes it to translations/."""
+        folder = self.translations_root
+        try:
+            if os.path.isfile(self.favorite_folder_config_path):
+                with open(self.favorite_folder_config_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                saved_folder = data.get("favorite_txt_folder")
+                if isinstance(saved_folder, str) and saved_folder and os.path.isdir(saved_folder):
+                    folder = os.path.abspath(saved_folder)
+        except (OSError, json.JSONDecodeError, AttributeError) as exc:
+            logger.warning(f"[TRANSLATOR] Could not load favorite TXT folder: {exc}")
+
+        self.favorite_txt_folder = folder
+        self._save_favorite_txt_folder()
+        return folder
+
+    def _save_favorite_txt_folder(self):
+        try:
+            with open(self.favorite_folder_config_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {"favorite_txt_folder": self.favorite_txt_folder},
+                    f,
+                    indent=2,
+                    ensure_ascii=False,
+                )
+        except OSError as exc:
+            logger.warning(f"[TRANSLATOR] Could not save favorite TXT folder: {exc}")
+
+    def _refresh_favorite_folder_label(self):
+        favorite_path = os.path.normcase(os.path.normpath(os.path.abspath(self.favorite_txt_folder)))
+        translations_path = os.path.normcase(os.path.normpath(os.path.abspath(self.translations_root)))
+        if favorite_path == translations_path:
+            folder_display = tr("translator.root_translations")
+        else:
+            folder_display = os.path.basename(os.path.normpath(self.favorite_txt_folder))
+            if not folder_display:
+                folder_display = os.path.splitdrive(os.path.normpath(self.favorite_txt_folder))[0] or os.path.sep
+
+        self.lbl_favorite_folder.setText(
+            tr("translator.favorite_txt_folder_label", path=folder_display)
+        )
+
+    def on_choose_favorite_txt_folder(self):
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            tr("translator.select_favorite_txt_folder"),
+            self.favorite_txt_folder,
+        )
+        if not folder:
+            return
+
+        self.favorite_txt_folder = os.path.abspath(folder)
+        self._save_favorite_txt_folder()
+        self._refresh_favorite_folder_label()
 
     # --- PROJECT RESOLUTION HELPERS ---
     def _get_all_project_paths(self) -> list:
@@ -408,8 +579,7 @@ class TranslatorPanel(QWidget):
             )
             return
 
-        target_dir = self.get_selected_series_dir()
-        default_file = os.path.join(target_dir, "translation_script.txt")
+        default_file = os.path.join(self.translations_root, "translation_script.txt")
         save_path, _ = QFileDialog.getSaveFileName(
             self, tr("translator.save_translation_template"), default_file, tr("translator.text_files_txt")
         )
@@ -424,7 +594,6 @@ class TranslatorPanel(QWidget):
             with open(save_path, "w", encoding="utf-8") as f:
                 f.write(content)
             logger.info(f"[TRANSLATOR] Generated template for {len(paths)} images: {save_path}")
-            self.refresh_scripts_for_selected_series()
             QMessageBox.information(
                 self,
                 tr("translator.template_generated"),
@@ -433,15 +602,6 @@ class TranslatorPanel(QWidget):
         except Exception as e:
             logger.error(f"[TRANSLATOR] Failed to generate template: {e}")
             QMessageBox.critical(self, tr("translator.error"), tr("translator.could_not_save_template_e", e=e))
-
-    def on_import_selected_script(self):
-        idx = self.combo_folder_scripts.currentIndex()
-        if idx <= 0:
-            QMessageBox.warning(self, tr("translator.no_script_selected"), tr("translator.please_select_a_script_from_the"))
-            return
-        selected_path = self.combo_folder_scripts.itemData(idx)
-        if selected_path and os.path.exists(selected_path):
-            self.import_script_from_path(selected_path)
 
     def on_import_script_dialog(self):
         paths = self._get_all_project_paths()
@@ -453,41 +613,72 @@ class TranslatorPanel(QWidget):
             )
             return
 
-        target_dir = self.get_selected_series_dir()
+        target_dir = self.favorite_txt_folder
+        if not os.path.isdir(target_dir):
+            target_dir = self.translations_root
         open_path, _ = QFileDialog.getOpenFileName(
             self, tr("translator.import_translation_script_txt"), target_dir, tr("translator.text_files_txt")
         )
         if not open_path:
             return
 
+        self.favorite_txt_folder = os.path.dirname(os.path.abspath(open_path))
+        self._save_favorite_txt_folder()
+        self._refresh_favorite_folder_label()
         self.import_script_from_path(open_path)
 
     def import_script_from_path(self, open_path: str):
-        paths = self._get_all_project_paths()
-        if not paths:
-            QMessageBox.warning(self, tr("translator.no_images_loaded"), tr("translator.please_import_an_image_folder_first"))
-            return
-
         try:
             with open(open_path, "r", encoding="utf-8") as f:
                 raw_text = f.read()
+        except Exception as e:
+            logger.error(f"[TRANSLATOR] Script import error: {e}")
+            QMessageBox.critical(self, tr("translator.script_import_error"), str(e))
+            return
+        self.import_script_text(
+            raw_text,
+            display_name=os.path.basename(open_path),
+            source_path=open_path,
+        )
 
-            entries = TranslationScriptEngine.parse_script(raw_text)
-            self.loaded_script_path = open_path
-            self.parsed_entries = entries
+    def import_script_text(
+        self, raw_text: str, display_name: str, source_path=None,
+        confirm_import=False, parsed_entries=None, series="", chapter="",
+    ):
+        """Parse and queue script text from disk or the authenticated local bridge."""
+        paths = self._get_all_project_paths()
+        if not paths:
+            QMessageBox.warning(self, tr("translator.no_images_loaded"), tr("translator.please_import_an_image_folder_first"))
+            return False
 
+        try:
+            entries = parsed_entries or TranslationScriptEngine.parse_script(raw_text)
             use_brackets = self.chk_match_brackets.isChecked()
-            self.path_dialogues_map, unmatched = self._resolve_entries_to_paths(paths, entries, use_brackets)
+            replace_existing = self.chk_clear_existing.isChecked()
 
-            total_lines = sum(len(v) for v in self.path_dialogues_map.values())
-            pages_with_text = len(self.path_dialogues_map)
+            if confirm_import:
+                choices = self._confirm_bridge_import(
+                    display_name, series, chapter, paths, entries,
+                    use_brackets, replace_existing,
+                )
+                if choices is None:
+                    return False
+                use_brackets, replace_existing = choices
+
+            resolved, unmatched = self._resolve_entries_to_paths(paths, entries, use_brackets)
+            total_lines = sum(len(lines) for lines in resolved.values())
+            pages_with_text = len(resolved)
+
+            self.loaded_script_path = source_path
+            self.parsed_entries = entries
+            self.path_dialogues_map = resolved
             mode_str = tr("translator.mode_filename") if use_brackets else tr("translator.mode_order")
             self.lbl_script_status.setText(
-                tr("translator.loaded_mode_str_basename_total_lines", mode_str=mode_str, basename=os.path.basename(open_path), total_lines=total_lines, pages_with_text=pages_with_text)
+                tr("translator.loaded_mode_str_basename_total_lines", mode_str=mode_str, basename=display_name, total_lines=total_lines, pages_with_text=pages_with_text)
             )
 
             queued_pages = self.queue_script_across_project(
-                self.path_dialogues_map, replace_existing=self.chk_clear_existing.isChecked()
+                self.path_dialogues_map, replace_existing=replace_existing
             )
             self.refresh_active_page_preview()
 
@@ -505,10 +696,89 @@ class TranslatorPanel(QWidget):
                    choice=tr("translator.match_by_brackets") if use_brackets else tr("translator.match_by_order"),
                    total_lines=total_lines, queued_pages=queued_pages, unmatched_msg=unmatched_msg)
             )
-
+            return True
         except Exception as e:
             logger.error(f"[TRANSLATOR] Script import error: {e}")
             QMessageBox.critical(self, tr("translator.script_import_error"), str(e))
+            return False
+
+    def _confirm_bridge_import(
+        self, display_name, series, chapter, paths, entries,
+        initial_match_by_filename, initial_replace_pending,
+    ):
+        """Ask for per-import matching and replacement choices before mutating queues."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("translator.bridge_import_title"))
+        dialog.setMinimumWidth(540)
+        layout = QVBoxLayout(dialog)
+
+        intro = QLabel(tr(
+            "translator.bridge_import_intro",
+            name=display_name,
+            series=series or tr("translator.bridge_unknown"),
+            chapter=chapter or tr("translator.bridge_unknown"),
+        ))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        match_checkbox = QCheckBox(tr("translator.match_pages_by_filename_brackets"))
+        match_checkbox.setChecked(initial_match_by_filename)
+        match_checkbox.setToolTip(tr("translator.when_checked_attaches_dialogues_strictly"))
+        layout.addWidget(match_checkbox)
+
+        replace_checkbox = QCheckBox(tr("translator.replace_existing_pending_layers_on_impor"))
+        replace_checkbox.setChecked(initial_replace_pending)
+        layout.addWidget(replace_checkbox)
+
+        summary = QLabel()
+        summary.setWordWrap(True)
+        layout.addWidget(summary)
+
+        question = QLabel(tr("translator.bridge_import_question"))
+        layout.addWidget(question)
+
+        def update_summary(*_):
+            match_by_filename = match_checkbox.isChecked()
+            replace_pending = replace_checkbox.isChecked()
+            resolved, unmatched = self._resolve_entries_to_paths(
+                paths, entries, match_by_filename
+            )
+            total_lines = sum(len(lines) for lines in resolved.values())
+            match_mode = (
+                tr("translator.bridge_match_filename")
+                if match_by_filename else tr("translator.bridge_match_order")
+            )
+            replace_mode = (
+                tr("translator.bridge_replace")
+                if replace_pending else tr("translator.bridge_append")
+            )
+            unmatched_preview = ", ".join(unmatched[:5]) if unmatched else tr("translator.bridge_none")
+            if len(unmatched) > 5:
+                unmatched_preview += tr("translator.n_more", n=len(unmatched) - 5)
+            summary.setText(tr(
+                "translator.bridge_import_summary",
+                pages=len(resolved),
+                lines=total_lines,
+                match_mode=match_mode,
+                replace_mode=replace_mode,
+                unmatched_count=len(unmatched),
+                unmatched_preview=unmatched_preview,
+            ))
+
+        match_checkbox.toggled.connect(update_summary)
+        replace_checkbox.toggled.connect(update_summary)
+        update_summary()
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText(tr("translator.bridge_import_accept"))
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("common.cancel"))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        if dialog.exec() != QDialog.Accepted:
+            return None
+        return match_checkbox.isChecked(), replace_checkbox.isChecked()
 
     def on_unload_script(self):
         """Clears all queued [ + ] lines across all loaded pages and frees in-memory translation mappings."""
@@ -532,9 +802,10 @@ class TranslatorPanel(QWidget):
         self.path_dialogues_map.clear()
         self.mw.pending_page_texts.clear()
         self.mw.canvas.pending_texts.clear()
+        for warned_path in list(self.mw._pending_dialogue_previous_states):
+            self.mw._sync_pending_dialogue_state(warned_path)
 
-        # 2. Reset combo indicator & status label
-        self.combo_folder_scripts.setCurrentIndex(0)
+        # 2. Reset the status label
         self.lbl_script_status.setText(tr("common.loaded_script_none"))
 
         # 3. Synchronize both Translator and Typesetter layer lists
@@ -567,6 +838,9 @@ class TranslatorPanel(QWidget):
         if self.mw.current_img_path:
             self.mw.canvas.pending_texts = list(self.mw.pending_page_texts.get(self.mw.current_img_path, []))
             self.mw.refresh_page_text_list()
+
+        for warned_path in list(self.mw._pending_dialogue_previous_states):
+            self.mw._sync_pending_dialogue_state(warned_path)
 
         return queued_count
 
