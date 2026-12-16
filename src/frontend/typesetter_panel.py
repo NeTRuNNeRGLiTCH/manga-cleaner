@@ -287,6 +287,7 @@ class TypesetterPanel(QWidget):
         self.btn_new_text = QPushButton(tr("main.new_text"))
         self.btn_new_text.clicked.connect(self.create_new_text)
         self.btn_remove_pending = QPushButton(tr("main.remove_from_queue"))
+        self.btn_remove_pending.setToolTip(tr("main.remove_from_queue_tooltip"))
         self.btn_remove_pending.clicked.connect(self.remove_selected_pending_text)
         queue_actions_row.addWidget(self.btn_new_text, 1)
         queue_actions_row.addWidget(self.btn_remove_pending, 1)
@@ -294,8 +295,10 @@ class TypesetterPanel(QWidget):
 
         actions_row = QHBoxLayout()
         self.btn_del_text = QPushButton(tr("main.delete_selected"))
+        self.btn_del_text.setToolTip(tr("main.delete_selected_tooltip"))
         self.btn_del_text.clicked.connect(self.canvas.delete_selected_texts)
         self.btn_clear_texts = QPushButton(tr("main.clear_all"))
+        self.btn_clear_texts.setToolTip(tr("main.clear_all_tooltip"))
         self.btn_clear_texts.clicked.connect(self.on_clear_all_page_texts)
         actions_row.addWidget(self.btn_del_text, 1)
         actions_row.addWidget(self.btn_clear_texts, 1)
@@ -465,7 +468,15 @@ class TypesetterPanel(QWidget):
         if translator is not None:
             translator.refresh_active_page_preview()
 
-    def spawn_pending_text_by_index(self, pending_index: int):
+    def selected_pending_text_index(self):
+        """Return the queue index selected in the page text list, if any."""
+        list_item = self.text_layer_list.currentItem()
+        data = list_item.data(Qt.UserRole) if list_item is not None else None
+        if isinstance(data, tuple) and len(data) == 2 and data[0] == "PENDING":
+            return int(data[1])
+        return None
+
+    def spawn_pending_text_by_index(self, pending_index: int, scene_pos=None):
         """Place a queued dialogue line on the canvas and remove it from the queue."""
         if self.canvas.cv_img is None or self.canvas.is_locked:
             return
@@ -475,11 +486,14 @@ class TypesetterPanel(QWidget):
                 self.mw.pending_page_texts[self.mw.current_img_path] = list(self.canvas.pending_texts)
             if self.canvas.current_tool == "NONE":
                 self.mw.set_tool("TEXT", switch_category=False)
-            center = self.canvas.mapToScene(self.canvas.viewport().rect().center())
-            item = self.canvas.add_text_item(center, initial_text=text, enter_edit=False)
+            if scene_pos is None:
+                scene_pos = self.canvas.mapToScene(self.canvas.viewport().rect().center())
+            item = self.canvas.add_text_item(scene_pos, initial_text=text, enter_edit=False)
             item.from_script_queue = True
             self.mw.mark_current_modified()
             self.refresh_page_text_list()
+            return True
+        return False
 
     def on_text_layer_item_clicked(self, list_item):
         """Select a placed text layer or a pending dialogue line in the list."""

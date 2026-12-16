@@ -379,6 +379,8 @@ class MainWindow(QMainWindow):
         # PAGE 1: TYPESETTER CATEGORY WORKSPACE
         self.typesetter_panel = TypesetterPanel(self)
         self.typesetter_page = self.typesetter_panel
+        self.canvas.pending_text_index_provider = self.typesetter_panel.selected_pending_text_index
+        self.canvas.pending_text_placement_handler = self.typesetter_panel.spawn_pending_text_by_index
         self.canvas.text_selected.connect(self.typesetter_panel.sync_text_ui_from_item)
 
         # ==========================================
