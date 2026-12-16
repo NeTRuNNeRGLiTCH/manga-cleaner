@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
 [![Sibling App](https://img.shields.io/badge/Sibling_Project-Manga_Translate_Studio-ff007f?style=for-the-badge)](https://github.com/santiagodvergara05-debug/manga-translate-studio)
 
-**Manga Cleaner Studio** is a free, open-source desktop toolkit built to streamline the entire scanlation workflow. Clean complex SFX and speech bubbles with AI at full resolution, style and place dialogue effortlessly, receive live translations from **Manga Translate Studio**, and stitch vertical webtoons without quality loss—available in 9 languages (see [`TRANSLATION.md`](TRANSLATION.md)).
+**Manga Cleaner Studio** is a free, open-source desktop toolkit built to streamline the entire scanlation workflow. Clean complex SFX and speech bubbles with AI at full resolution, style and place dialogue effortlessly, receive live translations from **Manga Translate Studio**, and stitch vertical webtoons without quality loss—available in **9 languages** (see [`TRANSLATION.md`](TRANSLATION.md)).
 
 ---
 
@@ -37,12 +37,12 @@ Manga Cleaner Studio unifies every stage of chapter production into a single int
 
 ### 1. 🧹 Cleaner (AI Inpainting & Manual Touch-Up)
 * **Full-Resolution AI Cleanup:** Powered by LaMa ONNX models to erase text and SFX cleanly without downscaling or blurring your pages.
-* **One-Key Automated Scanners:** Detect speech bubble text (`O`) or transparent/alpha regions (`T`) across pages in seconds.
-* **Precision Masking & Manual Tools:** Switch seamlessly between Brush (`B`), Eraser (`E`), Lasso (`L`), Polygon (`P`), Bucket Fill (`G`), or paint directly onto flat bubbles with the Manual Brush (`D`) and Eyedropper (`I`).
-* **Smart Undo/Redo:** Context-aware history (`Ctrl+Z` / `Ctrl+Shift+Z`) separates manual paint strokes from selection mask edits.
+* **One-Click Automated Scanners:** Detect speech bubble text or transparent/alpha regions across your pages in seconds.
+* **Precision Masking & Manual Tools:** Switch seamlessly between Brush, Eraser, Lasso, Polygon, and Bucket Fill, or paint directly onto flat bubbles with the Manual Brush and Eyedropper.
+* **Smart Undo/Redo:** Context-aware history automatically separates manual paint strokes from selection mask edits.
 
 ### 2. 🔤 Typesetter (Typography & Dialogue Placement)
-* **Interactive Transform Controls:** Resize, wrap, and freely rotate text boxes on the canvas (hold `Shift` for 15° snapping) with real-time outer vector outlines and one-click fill/stroke color swapping (`⇄`).
+* **Interactive Transform Controls:** Resize, wrap, and freely rotate text boxes directly on the canvas with real-time outer vector outlines and one-click fill/stroke color swapping.
 * **Priority Queue Placement:** Select any pending dialogue from your script list and click the canvas to place that exact line first.
 * **Favorite Fonts & Custom Aliases:** Filter installed system fonts by favorites (**★ Only**) and assign custom role labels (e.g., `★ Shout [Wild Words]`) saved automatically across sessions.
 * **Layer & Outline Inspection:** Toggle dashed bounding boxes to spot hidden text on dark backgrounds and jump directly to any placed layer.
@@ -90,53 +90,42 @@ Prefer a visual overview of the core workflow? Watch the setup and usage walkthr
 
 ---
 
-## 📚 Quick Reference & Developer Setup
+## 📚 Built-in Manual & Source Quickstart
 
-<details>
-<summary><b>⌨️ Keyboard Shortcuts</b></summary>
+Need keyboard shortcuts, `.txt` script formatting rules, or a visual legend of page status icons? Click **Help** in the top bar inside Manga Cleaner Studio for the full interactive guide in **9 languages**.
 
-<br>
+### 🚀 Running from Source (Developers)
 
-| Key | Action |
-| --- | --- |
-| `O` | Run OCR text detection |
-| `T` | Scan transparent areas |
-| `C` | Execute AI inpainting clean |
-| `B` / `E` / `M` | Select Brush / Eraser / Move tools |
-| `R` / `L` / `P` | Select Rectangle / Lasso / Polygon tools |
-| `G` | Bucket Fill tool |
-| `D` / `I` | Select Manual Cleaner / Eyedropper Color Picker |
-| `X` | Switch to Typesetter & activate Text mode |
-| `Shift + Click` | Draw straight line between points |
-| `Double-Click` | Commit polygon selection / Edit existing text box |
-| `Alt + Right-Click Drag` | Dynamically resize brush |
-| `Alt + Left-Click` | Sample color while Manual Cleaner is active |
-| `Ctrl + Scroll` | Adjust selected text font size |
-| `Ctrl + Shift + Scroll` | Rotate text in 5° steps |
-| `Ctrl + Z` / `Ctrl + Shift + Z` | Smart undo / redo (Image stroke in Manual mode, Mask otherwise) |
-| `Alt + Z` / `Alt + Shift + Z` | Image history undo / redo (AI clean patches) |
 
-</details>
+```bash
+git clone https://github.com/NeTRuNNeRGLiTCH/manga-cleaner.git
+cd manga-cleaner
+python -m venv venv
+# Windows: .\venv\Scripts\activate | Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt  # Use requirements_linux.txt on Linux
+python main.py
+```
 
-<details>
-<summary><b>📝 Translator <code>.txt</code> Script Format</b></summary>
+For full development setup, PyInstaller executable builds, CUDA packaging, and codebase architecture, see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
-<br>
+---
 
-The **Translator** workspace parses UTF-8 `.txt` scripts structured like this:
+## 🗺️ Roadmap
 
-```text
-### SERIES TITLE: My Series
-### CHAPTER: 12
+* **Python Edition (v3.5.0 — Under Investigation):** Exploring AI-assisted watermark removal, subject to model feasibility and upstream attribution.
+* **C++ Edition (v4.0.0 — In Development):** Native rewrite featuring planned **AMD GPU** support via DirectML alongside performance and community-requested upgrades.
 
-<translation>
+---
 
-Image 1 [001.jpg]
-- First dialogue bubble
-- Second bubble//with a manual line break
+## 🤝 Contributing & Localization
 
-Image 2 [002.jpg]
--
--
+Bug reports, feature ideas, pull requests, and language audits are always welcome:
 
-</translation>
+* **Development, Architecture & Builds:** Review **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+* **Translations & Audits:** Help improve or audit any of the 9 supported languages in **[TRANSLATION.md](TRANSLATION.md)**.
+
+---
+
+## 📜 License
+
+Manga Cleaner Studio is open-source software licensed under the **[Apache License 2.0](LICENSE)** — Copyright © 2024–2026 NeTRuNNeRGLiTCH & Contributors.
