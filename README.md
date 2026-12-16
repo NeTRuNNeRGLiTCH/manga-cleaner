@@ -1,6 +1,6 @@
 # 🌌 MANGA CLEANER STUDIO
 
-**AI-assisted manga and webtoon cleanup, typesetting, live script sync, and page assembly in one desktop studio.**
+**AI-assisted manga and webtoon cleanup, typesetting, script sync, and page assembly in one desktop studio.**
 
 [![Latest Release](https://img.shields.io/github/v/release/NeTRuNNeRGLiTCH/manga-cleaner?label=DOWNLOAD&color=00d4ff&style=for-the-badge&logo=github)](https://github.com/NeTRuNNeRGLiTCH/manga-cleaner/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue?style=for-the-badge)](https://github.com/NeTRuNNeRGLiTCH/manga-cleaner/releases/latest)
@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
 [![Sibling App](https://img.shields.io/badge/Sibling_Project-Manga_Translate_Studio-ff007f?style=for-the-badge)](https://github.com/santiagodvergara05-debug/manga-translate-studio)
 
-**Manga Cleaner Studio** is a free, open-source desktop toolkit built to streamline the entire scanlation workflow. Clean complex SFX and speech bubbles with AI at full resolution, style and place dialogue effortlessly, receive live translations from **Manga Translate Studio**, and stitch vertical webtoons without quality loss—available in **9 languages** (see [`TRANSLATION.md`](TRANSLATION.md)).
+**Manga Cleaner Studio** is a free, open-source desktop toolkit built to streamline the entire scanlation workflow. Clean complex SFX and speech bubbles with AI at full resolution, style and place dialogue effortlessly, receive translations from **Manga Translate Studio**, and stitch vertical webtoons without quality loss—available in **9 languages** (see [`TRANSLATION.md`](TRANSLATION.md)).
 
 ---
 
@@ -47,7 +47,7 @@ Manga Cleaner Studio unifies every stage of chapter production into a single int
 * **Favorite Fonts & Custom Aliases:** Filter installed system fonts by favorites (**★ Only**) and assign custom role labels (e.g., `★ Shout [Wild Words]`) saved automatically across sessions.
 * **Layer & Outline Inspection:** Toggle dashed bounding boxes to spot hidden text on dark backgrounds and jump directly to any placed layer.
 
-### 3. 📄 Translator (Live Sync & Script Management)
+### 3. 📄 Translator (Sync & Script Management)
 * **Direct Bridge with Manga Translate Studio:** Enable the optional local listener to receive translated scripts straight from **[Manga Translate Studio](https://github.com/santiagodvergara05-debug/manga-translate-studio)** (v1.7.1 v2+) over a local offline connection—no intermediate files required.
 * **Safe Import Preview:** Review series info, chapter details, line counts, and unmatched pages before importing, with real-time toggles for bracket matching and layer replacement.
 * **Favorite Scripts Folder:** Set your preferred default directory for `.txt` scripts while keeping local system paths private in the UI, and clear unplaced queue lines anytime without touching placed canvas text.
