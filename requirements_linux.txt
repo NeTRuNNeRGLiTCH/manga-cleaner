@@ -1,12 +1,14 @@
 numpy==1.26.4
-nvidia-cublas
-nvidia-cuda-nvrtc
-nvidia-cuda-runtime
-nvidia-cudnn-cu13
-nvidia-cufft
-nvidia-curand
-nvidia-nvjitlink
-onnxruntime-gpu
+# Keep Linux GPU dependencies on CUDA 12: the Linux PyInstaller spec collects
+# the per-component nvidia.* packages, and ONNX Runtime 1.24.1 targets CUDA 12.8.
+nvidia-cublas-cu12
+nvidia-cuda-nvrtc-cu12
+nvidia-cuda-runtime-cu12
+nvidia-cudnn-cu12
+nvidia-cufft-cu12
+nvidia-curand-cu12
+nvidia-nvjitlink-cu12
+onnxruntime-gpu==1.24.1
 opencv-python
 pyinstaller
 PySide6
