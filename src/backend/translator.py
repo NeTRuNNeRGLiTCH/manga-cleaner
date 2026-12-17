@@ -139,6 +139,7 @@ class TranslatorPanel(QWidget):
         self.bridge_config_path = os.path.join(Paths.CACHE, "MC_bridge_settings.json")
         self.bridge_server = None
         self._bridge_seen_requests = {}
+        self._bridge_confirmation_open = False
         self._bridge_buffers = {}
         self._bridge_socket_timers = {}
         self.bridge_listening_enabled = self._load_bridge_listening_setting()
@@ -457,17 +458,24 @@ class TranslatorPanel(QWidget):
             self._reply_to_bridge(socket, False, "empty_script")
             return
 
+        if self._bridge_confirmation_open:
+            self._reply_to_bridge(socket, False, "server_busy")
+            return
         self._bridge_seen_requests[request_id] = now
         self._reply_to_bridge(socket, True, "request_received")
-        self.import_script_text(
-            script,
-            display_name=suggested_name,
-            source_path=None,
-            confirm_import=True,
-            parsed_entries=entries,
-            series=series,
-            chapter=chapter,
-        )
+        self._bridge_confirmation_open = True
+        try:
+            self.import_script_text(
+                script,
+                display_name=suggested_name,
+                source_path=None,
+                confirm_import=True,
+                parsed_entries=entries,
+                series=series,
+                chapter=chapter,
+            )
+        finally:
+            self._bridge_confirmation_open = False
 
     # --- FAVORITE TRANSLATION SCRIPT FOLDER ---
     def _load_favorite_txt_folder(self) -> str:
@@ -533,8 +541,14 @@ class TranslatorPanel(QWidget):
     def _resolve_entries_to_paths(self, project_paths: list, entries: list, use_brackets: bool) -> tuple:
         resolved = {}
         unmatched = []
-        basename_to_path = {_nfc(os.path.basename(p)).lower(): p for p in project_paths}
-        stem_to_path = {_nfc(os.path.splitext(os.path.basename(p))[0]).lower(): p for p in project_paths}
+        # Ambiguous names must never silently route dialogue to the last page.
+        basename_to_paths = {}
+        stem_to_paths = {}
+        for path in project_paths:
+            basename = _nfc(os.path.basename(path)).casefold()
+            stem = _nfc(os.path.splitext(os.path.basename(path))[0]).casefold()
+            basename_to_paths.setdefault(basename, []).append(path)
+            stem_to_paths.setdefault(stem, []).append(path)
 
         for entry in entries:
             lines = entry.get("lines", [])
@@ -545,11 +559,12 @@ class TranslatorPanel(QWidget):
             if use_brackets:
                 raw_fname = entry.get("filename")
                 if raw_fname:
-                    fname_key = _nfc(raw_fname.strip()).lower()
-                    target_path = basename_to_path.get(fname_key)
-                    if target_path is None:
-                        stem_key = os.path.splitext(fname_key)[0]
-                        target_path = stem_to_path.get(stem_key)
+                    fname_key = _nfc(raw_fname.strip()).casefold()
+                    candidates = basename_to_paths.get(fname_key, [])
+                    if not candidates:
+                        candidates = stem_to_paths.get(os.path.splitext(fname_key)[0], [])
+                    if len(candidates) == 1:
+                        target_path = candidates[0]
                     if target_path is None:
                         unmatched.append(tr("translator.unmatched_image_named", index=entry.get('index'), fname=raw_fname))
                 else:
@@ -629,7 +644,7 @@ class TranslatorPanel(QWidget):
 
     def import_script_from_path(self, open_path: str):
         try:
-            with open(open_path, "r", encoding="utf-8") as f:
+            with open(open_path, "r", encoding="utf-8-sig") as f:
                 raw_text = f.read()
         except Exception as e:
             logger.error(f"[TRANSLATOR] Script import error: {e}")
@@ -819,10 +834,6 @@ class TranslatorPanel(QWidget):
         )
 
     def queue_script_across_project(self, path_dialogues_map: dict, replace_existing: bool = True) -> int:
-        if replace_existing:
-            self.mw.pending_page_texts.clear()
-            self.mw.canvas.pending_texts.clear()
-
         queued_count = 0
         for path, lines in path_dialogues_map.items():
             if not lines:

@@ -48,8 +48,11 @@ class TypesetterPanel(QWidget):
         self.favorite_fonts = set()
         self.font_aliases = {}
         self.fav_only_pref = False
-        self.last_selected_font = "Arial"
+        self.last_selected_font = (
+            "Arial" if os.name == "nt" else QFontDatabase.systemFont(QFontDatabase.GeneralFont).family()
+        )
         self.all_system_fonts = None
+        self._sorted_fonts = None
         self._load_font_prefs()
 
     def _load_font_prefs(self):
@@ -62,7 +65,7 @@ class TypesetterPanel(QWidget):
             self.favorite_fonts = set(data.get("favorites", []))
             self.font_aliases = dict(data.get("aliases", {}))
             self.fav_only_pref = bool(data.get("fav_only", False))
-            self.last_selected_font = str(data.get("last_font", "Arial"))
+            self.last_selected_font = str(data.get("last_font", self.last_selected_font))
         except Exception as exc:
             logger.error(f"Failed to load font presets: {exc}")
 
@@ -317,16 +320,17 @@ class TypesetterPanel(QWidget):
 
         self.font_combo.blockSignals(True)
         self.font_combo.clear()
-        sorted_fonts = sorted(
-            self.all_system_fonts,
-            key=lambda family: (
-                0 if family in self.favorite_fonts else 1,
-                self.font_aliases.get(family, family).lower(),
-            ),
-        )
+        if self._sorted_fonts is None:
+            self._sorted_fonts = sorted(
+                self.all_system_fonts,
+                key=lambda family: (
+                    0 if family in self.favorite_fonts else 1,
+                    self.font_aliases.get(family, family).casefold(),
+                ),
+            )
 
         selected_index = 0
-        for family in sorted_fonts:
+        for family in self._sorted_fonts:
             is_favorite = family in self.favorite_fonts
             if favorites_only and not is_favorite:
                 continue
@@ -388,6 +392,7 @@ class TypesetterPanel(QWidget):
             self.favorite_fonts.remove(family)
         else:
             self.favorite_fonts.add(family)
+        self._sorted_fonts = None
         self._save_font_prefs()
         self.populate_font_combo()
 
@@ -410,6 +415,7 @@ class TypesetterPanel(QWidget):
                 self.font_aliases[family] = clean_alias
             elif family in self.font_aliases:
                 del self.font_aliases[family]
+            self._sorted_fonts = None
             self._save_font_prefs()
             self.populate_font_combo()
 

@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, QCoreApplication
 from src.utils.config import Config
 from src.utils.logger import logger
 from src.utils.i18n import tr
+from src.utils.image_io import read_rgb_image, write_rgb_image
 
 
 def _natural_sort_key(path: str) -> list:
@@ -29,108 +30,46 @@ class StitchEngine:
     """Handles vertical image concatenation without seams or quality loss."""
 
     @staticmethod
-    def align_widths_and_channels(images: list) -> list:
-        """
-        Ensures all numpy image arrays in a block share the exact same width and channel count
-        before vertical stacking so np.vstack never fails or creates seams.
-        """
-        if not images:
-            return []
-
-        # Determine target width (max width in group to never downscale/lose detail)
-        target_w = max(img.shape[1] for img in images)
-        has_alpha = any(len(img.shape) == 3 and img.shape[2] == 4 for img in images)
-        target_c = 4 if has_alpha else 3
-
-        aligned = []
-        for img in images:
-            curr = img
-            # Normalize channels
-            if len(curr.shape) == 2:
-                curr = cv2.cvtColor(curr, cv2.COLOR_GRAY2RGBA if target_c == 4 else cv2.COLOR_GRAY2RGB)
-            elif curr.shape[2] == 3 and target_c == 4:
-                curr = cv2.cvtColor(curr, cv2.COLOR_RGB2RGBA)
-            elif curr.shape[2] == 4 and target_c == 3:
-                curr = cv2.cvtColor(curr, cv2.COLOR_RGBA2RGB)
-
-            # Match width using high-fidelity Lanczos4 interpolation if a page differs slightly
-            h, w = curr.shape[:2]
-            if w != target_w:
-                scale = target_w / float(w)
-                new_h = max(1, int(round(h * scale)))
-                curr = cv2.resize(curr, (target_w, new_h), interpolation=cv2.INTER_LANCZOS4)
-
-            aligned.append(curr)
-
-        return aligned
+    def align_image(image: np.ndarray, target_w: int, target_c: int) -> np.ndarray:
+        """Match one page to the block's width and channel count."""
+        if image.shape[2] == 3 and target_c == 4:
+            image = cv2.cvtColor(image, cv2.COLOR_RGB2RGBA)
+        height, width = image.shape[:2]
+        if width != target_w:
+            height = max(1, int(round(height * target_w / float(width))))
+            image = cv2.resize(image, (target_w, height), interpolation=cv2.INTER_LANCZOS4)
+        return image
 
     @staticmethod
-    def split_by_max_height(images: list, paths: list, max_height: int) -> list:
-        """
-        If max_height > 0, splits a single block into sub-blocks whenever adding the next page
-        would exceed max_height (unless it's a single page already taller than max_height).
-        Returns list of (sub_images, sub_paths).
-        """
-        if max_height <= 0 or not images:
-            return [(images, paths)]
-
-        sub_blocks = []
-        curr_imgs = []
-        curr_paths = []
-        curr_h = 0
-
-        for img, p in zip(images, paths):
-            h = img.shape[0]
-            if curr_imgs and (curr_h + h > max_height):
-                sub_blocks.append((curr_imgs, curr_paths))
-                curr_imgs = [img]
-                curr_paths = [p]
-                curr_h = h
-            else:
-                curr_imgs.append(img)
-                curr_paths.append(p)
-                curr_h += h
-
-        if curr_imgs:
-            sub_blocks.append((curr_imgs, curr_paths))
-
-        return sub_blocks
+    def plan_parts(pages: list, target_w: int, max_height: int) -> list:
+        """Group (path, height, width, channels) metadata by scaled height."""
+        parts, current, height = [], [], 0
+        for path, page_h, page_w, _ in pages:
+            scaled_h = max(1, int(round(page_h * target_w / float(page_w))))
+            if current and max_height > 0 and height + scaled_h > max_height:
+                parts.append(current)
+                current, height = [], 0
+            current.append((path, scaled_h))
+            height += scaled_h
+        if current:
+            parts.append(current)
+        return parts
 
     @staticmethod
-    def save_lossless(stitched_rgb: np.ndarray, out_path: str, fmt: str) -> bool:
-        """Saves RGB/RGBA numpy array to disk with 0% quality loss."""
+    def save_image(stitched_rgb: np.ndarray, out_path: str, fmt: str) -> bool:
+        """Save a stitched image using the selected format and quality settings."""
         fmt = fmt.lower()
-        if len(stitched_rgb.shape) == 3 and stitched_rgb.shape[2] == 4:
-            if fmt in ("jpg", "jpeg"):
-                img_out = cv2.cvtColor(stitched_rgb, cv2.COLOR_RGBA2BGR)
-            else:
-                img_out = cv2.cvtColor(stitched_rgb, cv2.COLOR_RGBA2BGRA)
-        else:
-            img_out = cv2.cvtColor(stitched_rgb, cv2.COLOR_RGB2BGR)
-
         if fmt in ("jpg", "jpeg"):
-            # 100% Quality + 4:4:4 Chroma (no color bleeding on sharp manga text)
-            params = [
-                int(cv2.IMWRITE_JPEG_QUALITY), 100,
-                int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR), int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444)
-            ]
-            ext = ".jpg"
+            params = [int(cv2.IMWRITE_JPEG_QUALITY), 100]
+            if hasattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR") and hasattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR_444"):
+                params.extend([
+                    int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR),
+                    int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444),
+                ])
         else:
-            # Lossless PNG compression
             params = [int(cv2.IMWRITE_PNG_COMPRESSION), 3]
-            ext = ".png"
-
-        try:
-            is_success, im_buf_arr = cv2.imencode(ext, img_out, params)
-        except Exception:
-            # Fallback if OpenCV build lacks sampling factor flag
-            fallback_params = [int(cv2.IMWRITE_JPEG_QUALITY), 100] if ext == ".jpg" else [int(cv2.IMWRITE_PNG_COMPRESSION), 3]
-            is_success, im_buf_arr = cv2.imencode(ext, img_out, fallback_params)
-
-        if is_success:
-            im_buf_arr.tofile(out_path)
-            return True
-        return False
+        write_rgb_image(out_path, stitched_rgb, params)
+        return True
 
 
 #/////////////////////////////////#
@@ -382,7 +321,11 @@ class StitcherPanel(QWidget):
         self.combo_to.blockSignals(False)
 
     def _next_default_block_name(self) -> str:
-        return f"stitched_{len(self.stitch_blocks) + 1:03d}"
+        used = {block["name"].casefold() for block in self.stitch_blocks}
+        index = 1
+        while f"stitched_{index:03d}".casefold() in used:
+            index += 1
+        return f"stitched_{index:03d}"
 
     def _refresh_queue_ui(self):
         self.block_list.clear()
@@ -541,16 +484,7 @@ class StitcherPanel(QWidget):
         if path in self.mw.image_sessions:
             return self.mw._get_final_img_for_path(path)
 
-        img_data = np.fromfile(path, dtype=np.uint8)
-        img = cv2.imdecode(img_data, cv2.IMREAD_UNCHANGED)
-        if img is not None:
-            if len(img.shape) == 2:
-                img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
-            elif len(img.shape) == 3 and img.shape[2] == 4:
-                img = cv2.cvtColor(img, cv2.COLOR_BGRA2RGBA)
-            else:
-                img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        return img
+        return read_rgb_image(path)
 
     def execute_stitch_export(self):
         if not self.stitch_blocks:
@@ -588,6 +522,11 @@ class StitcherPanel(QWidget):
         progress.setMinimumDuration(0)
 
         saved_count = 0
+        names = [block["name"].casefold() for block in self.stitch_blocks]
+        if len(names) != len(set(names)):
+            QMessageBox.warning(self, tr("stitcher.stitcher_error"),
+                                tr("stitcher.an_error_occurred_while_stitching_e", e="Duplicate output names."))
+            return
 
         try:
             for b_idx, block in enumerate(self.stitch_blocks):
@@ -599,29 +538,46 @@ class StitcherPanel(QWidget):
                 base_name = block["name"]
                 block_paths = block["paths"]
 
-                raw_imgs = []
-                valid_paths = []
+                pages = []
                 for p in block_paths:
                     img = self._load_or_get_session_image(p)
-                    if img is not None:
-                        raw_imgs.append(img)
-                        valid_paths.append(p)
+                    if img is None:
+                        raise OSError(f"Could not read image: {p}")
+                    pages.append((p, img.shape[0], img.shape[1], img.shape[2]))
+                    del img
 
-                if not raw_imgs:
+                if not pages:
                     continue
 
-                aligned_imgs = StitchEngine.align_widths_and_channels(raw_imgs)
-                sub_blocks = StitchEngine.split_by_max_height(aligned_imgs, valid_paths, max_h)
-
-                for part_idx, (sub_imgs, _) in enumerate(sub_blocks, start=1):
-                    stitched = np.vstack(sub_imgs) if len(sub_imgs) > 1 else sub_imgs[0]
-                    if len(sub_blocks) > 1:
+                target_w = max(page[2] for page in pages)
+                target_c = max(page[3] for page in pages)
+                parts = StitchEngine.plan_parts(pages, target_w, max_h)
+                for part_idx, part in enumerate(parts, start=1):
+                    if progress.wasCanceled():
+                        progress.close()
+                        return
+                    # Allocate only the current output part; release each source page
+                    # after copying it, even when the block contains many pages.
+                    stitched = np.empty((sum(height for _, height in part), target_w, target_c), dtype=np.uint8)
+                    offset = 0
+                    for path, height in part:
+                        img = self._load_or_get_session_image(path)
+                        if img is None:
+                            raise OSError(f"Could not read image: {path}")
+                        aligned = StitchEngine.align_image(img, target_w, target_c)
+                        if aligned.shape[0] != height:
+                            raise OSError(f"Image dimensions changed during export: {path}")
+                        stitched[offset:offset + height] = aligned
+                        offset += height
+                        del img, aligned
+                    if len(parts) > 1:
                         out_name = f"{base_name}_part{part_idx:02d}.{fmt}"
                     else:
                         out_name = f"{base_name}.{fmt}"
                     out_path = os.path.join(out_dir, out_name)
-                    if StitchEngine.save_lossless(stitched, out_path, fmt):
+                    if StitchEngine.save_image(stitched, out_path, fmt):
                         saved_count += 1
+                    del stitched
 
             progress.setValue(len(self.stitch_blocks))
             logger.info(f"[STITCHER] Successfully exported {saved_count} stitched files to {out_dir}")

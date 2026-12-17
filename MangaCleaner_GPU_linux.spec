@@ -89,9 +89,7 @@ forbidden_keywords = [
     'libqt6virtualkeyboard',
     'translations',
 
-    # Strip Unused CUDA / cuDNN bloat
-    'libcudnn_adv',       # RNN / Attention module (~250MB)
-    'libcurand',          # Random number generator (~80MB)
+    # Keep cuDNN and CUDA runtime libraries: providers may load them dynamically.
     'libnvblas',          # NVBLAS (~10MB)
 ]
 

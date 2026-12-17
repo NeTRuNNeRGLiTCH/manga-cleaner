@@ -3,8 +3,6 @@
 import hashlib
 import hmac
 import json
-import time
-import uuid
 
 PROTOCOL_VERSION = 1
 ENDPOINT_NAME = "manga-cleaner-studio-bridge-v1"
@@ -28,14 +26,6 @@ def _canonical_bytes(message: dict) -> bytes:
     ).encode("utf-8")
 
 
-def sign_message(message: dict) -> dict:
-    signed = dict(message)
-    signed["signature"] = hmac.new(
-        _SIGNING_KEY, _canonical_bytes(signed), hashlib.sha256
-    ).hexdigest()
-    return signed
-
-
 def verify_message(message: dict) -> bool:
     signature = message.get("signature")
     if not isinstance(signature, str) or len(signature) != 64:
@@ -44,18 +34,3 @@ def verify_message(message: dict) -> bool:
         _SIGNING_KEY, _canonical_bytes(message), hashlib.sha256
     ).hexdigest()
     return hmac.compare_digest(signature, expected)
-
-
-def create_import_message(script: str, series: str, chapter: str, suggested_name: str) -> dict:
-    return sign_message({
-        "source_app": SOURCE_APP,
-        "action": ACTION,
-        "format": FORMAT,
-        "protocol": PROTOCOL_VERSION,
-        "request_id": str(uuid.uuid4()),
-        "created_at": int(time.time()),
-        "series": series,
-        "chapter": chapter,
-        "suggested_name": suggested_name,
-        "script": script,
-    })

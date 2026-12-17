@@ -54,7 +54,8 @@ def main():
     # 3. Initialize App
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 9))
+    if os.name == "nt":
+        app.setFont(QFont("Segoe UI", 9))
     app.setApplicationName(Config.APP_NAME)
     app.setLayoutDirection(
         Qt.RightToLeft if i18n.current_language().lower().startswith("ar") else Qt.LeftToRight

@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                              QLabel, QPushButton, QFrame, QSplitter, QFileDialog,
                              QMenu, QMessageBox, QGraphicsView, QProgressBar,
                              QDialog, QCheckBox, QColorDialog, QStackedWidget)
-from PySide6.QtGui import QShortcut, QKeySequence, QImage, QPainterPath, QColor
+from PySide6.QtGui import QShortcut, QKeySequence, QImage, QPixmap, QPainterPath, QColor
 from PySide6.QtCore import Qt, QTimer, QThread
 from enum import Enum, auto
 from src.frontend.widgets import (FileListWidget, ToolGroup, LabeledSlider, 
@@ -20,6 +20,7 @@ from src.utils.history import HistoryManager
 from src.utils.config import Config
 from src.utils.logger import logger
 from src.utils.paths import Paths
+from src.utils.image_io import read_rgb_image, write_rgb_image
 from src.utils import i18n
 from src.backend.batch_engine import BatchEngine
 from src.backend.model_manager import MODEL_SPECS, ModelManager
@@ -1141,13 +1142,8 @@ class MainWindow(QMainWindow):
         path = self.batch_engine.get_next()
         if path:
             if path not in self.image_sessions:
-                img_data = np.fromfile(path, dtype=np.uint8)
-                img = cv2.imdecode(img_data, cv2.IMREAD_UNCHANGED)
+                img = read_rgb_image(path)
                 if img is not None:
-                    if len(img.shape) == 2: img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
-                    elif len(img.shape) == 3 and img.shape[2] == 4: img = cv2.cvtColor(img, cv2.COLOR_BGRA2RGBA)
-                    else: img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-
                     self.image_sessions[path] = {
                         "img": img.copy(),
                         "mask": QImage(img.shape[1], img.shape[0], QImage.Format_ARGB32),
@@ -1155,6 +1151,13 @@ class MainWindow(QMainWindow):
                         "texts": []
                     }
                     self.image_sessions[path]["mask"].fill(Qt.transparent)
+                else:
+                    self._set_page_state(path, PageState.ERROR)
+                    self.is_batching = False
+                    self.task_queue.clear()
+                    self._check_lock_state()
+                    QMessageBox.warning(self, tr("main.load_error"), tr("main.the_file_is_corrupted_or_cannot", basename=os.path.basename(path)))
+                    return
 
             is_active = (path == self.current_img_path)
 
@@ -1208,12 +1211,17 @@ class MainWindow(QMainWindow):
         if self.batch_engine.export_format == "photoshop":
             from src.backend.photoshop import PhotoshopBridge
 
-            PhotoshopBridge.open_batch_in_ps(self.batch_engine.files, self.batch_engine.output_dir)
+            editor_success = PhotoshopBridge.open_batch_in_ps(self.batch_engine.files, self.batch_engine.output_dir)
         elif self.batch_engine.export_format == "photopea":
             from src.backend.photopea import PhotopeaBridge
 
-            PhotopeaBridge.open_batch_in_photopea(self.batch_engine.files, self.batch_engine.output_dir)
+            editor_success = PhotopeaBridge.open_batch_in_photopea(self.batch_engine.files, self.batch_engine.output_dir)
+        else:
+            editor_success = True
         self.setCursor(Qt.ArrowCursor)
+        if not editor_success:
+            QMessageBox.warning(self, tr("main.editor_error"), tr("main.could_not_send_to_capitalize_res", capitalize=self.batch_engine.export_format.capitalize(), res=self.batch_engine.output_dir))
+            return
             
         if self.batch_engine.export_format == "none":
             QMessageBox.information(self, tr("main.batch_complete"), tr("main.all_selected_pages_processed_and_updated"))
@@ -1226,30 +1234,55 @@ class MainWindow(QMainWindow):
 
     def on_open_folder(self):
         """Choose an image folder and load its files into the project."""
+        if self.worker_thread is not None or self.is_batching or self.task_queue:
+            QMessageBox.warning(self, tr("reset.studio_busy"), tr("reset.cannot_reset_the_project_while_an"))
+            return
         p = QFileDialog.getExistingDirectory(self, tr("main.select_folder"))
         if p:
+            natural_key = lambda name: [int(s) if s.isdigit() else s.lower() for s in re.split(r"(\d+)", name)]
+            try:
+                files = [os.path.join(p, name) for name in sorted(os.listdir(p), key=natural_key)
+                         if name.lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))
+                         and os.path.isfile(os.path.join(p, name))]
+            except OSError as exc:
+                QMessageBox.warning(self, tr("main.load_error"), str(exc))
+                return
+            if not files:
+                QMessageBox.warning(self, tr("translator.notice"), tr("main.no_compatible_images_detected"))
+                return
+            if self.file_list.count() and QMessageBox.question(
+                self, tr("reset.reset_project"), tr("reset.clear_the_current_project_from_memory"),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            ) != QMessageBox.Yes:
+                return
+            self.current_img_path = None
             self.image_sessions.clear()
             self.pending_page_texts.clear()
             self._pending_dialogue_previous_states.clear()
             self.page_states.clear()
             self.file_list.clear()
-            self.canvas.clear_texts()
-            self.current_img_path = None
-            natural_key = lambda name: [int(s) if s.isdigit() else s.lower() for s in re.split(r"(\d+)", name)]
-            for f in sorted(os.listdir(p), key=natural_key):
-                if f.lower().endswith(('.jpg','.jpeg','.png','.webp')):
-                    full_path = os.path.join(p, f)
-                    self.page_states[full_path] = PageState.UNMODIFIED
-                    self.file_list.add_file(full_path)
-            if not self.page_states:
-                QMessageBox.warning(
-                    self,
-                    tr("translator.notice"),
-                    tr("main.no_compatible_images_detected"),
-                )
+            self.canvas.blockSignals(True)
+            try:
+                self.canvas.clear_texts()
+                self.canvas.cv_img = None
+                self.canvas.mask = QImage()
+                self.canvas.image_item.setPixmap(QPixmap())
+                self.canvas.mask_item.setPixmap(QPixmap())
+                self.canvas.preview_item.setPath(QPainterPath())
+                self.canvas.scene.clearSelection()
+                self.canvas.scene.setSceneRect(0, 0, 0, 0)
+            finally:
+                self.canvas.blockSignals(False)
+            for full_path in files:
+                self.page_states[full_path] = PageState.UNMODIFIED
+                self.file_list.add_file(full_path)
             if self.stitcher_page is not None:
                 self.stitcher_page.clear_blocks()
             if self.translator_page is not None:
+                self.translator_page.loaded_script_path = None
+                self.translator_page.parsed_entries.clear()
+                self.translator_page.path_dialogues_map.clear()
+                self.translator_page.lbl_script_status.setText(tr("common.loaded_script_none"))
                 self.translator_page.refresh_active_page_preview()
 
     def _page_has_pending_dialogues(self, path):
@@ -1323,15 +1356,10 @@ class MainWindow(QMainWindow):
             self.canvas.pending_texts = incoming_pending
             self.canvas.load_texts_data(session.get("texts", []))
         else:
-            img_data = np.fromfile(path_real, dtype=np.uint8)
-            img = cv2.imdecode(img_data, cv2.IMREAD_UNCHANGED)
+            img = read_rgb_image(path_real)
 
             if img is not None:
                 image_loaded = True
-                if len(img.shape) == 2: img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
-                elif len(img.shape) == 3 and img.shape[2] == 4: img = cv2.cvtColor(img, cv2.COLOR_BGRA2RGBA)
-                else: img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-
                 self.history = HistoryManager(Config.MAX_HISTORY)
                 self.canvas.set_image(img)
                 # Load incoming_pending AFTER clear_texts so clear_texts doesn't wipe it!
@@ -1348,6 +1376,19 @@ class MainWindow(QMainWindow):
                     "texts": []
                 }
             else:
+                self.current_img_path = None
+                self.canvas.blockSignals(True)
+                try:
+                    self.canvas.clear_texts()
+                    self.canvas.cv_img = None
+                    self.canvas.mask = QImage()
+                    self.canvas.image_item.setPixmap(QPixmap())
+                    self.canvas.mask_item.setPixmap(QPixmap())
+                    self.canvas.preview_item.setPath(QPainterPath())
+                    self.canvas.scene.setSceneRect(0, 0, 0, 0)
+                finally:
+                    self.canvas.blockSignals(False)
+                self._set_page_state(path_real, PageState.ERROR)
                 QMessageBox.warning(self, tr("main.load_error"), tr("main.the_file_is_corrupted_or_cannot", basename=os.path.basename(path_real)))
                 logger.error(f"Failed to decode image: {path_real}")
 
@@ -1371,22 +1412,18 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, tr("main.export_2"), "", f"{fmt.upper()} (*.{fmt})")
         if path:
             composited = self.canvas.get_composited_image()
-            if len(composited.shape) == 3 and composited.shape[2] == 4:
-                img_out = cv2.cvtColor(composited, cv2.COLOR_RGBA2BGRA)
-                if fmt.lower() in ["jpg", "jpeg"]:
-                    img_out = cv2.cvtColor(img_out, cv2.COLOR_BGRA2BGR)
-            else:
-                img_out = cv2.cvtColor(composited, cv2.COLOR_RGB2BGR)
-                
             ext = os.path.splitext(path)[1]
             if not ext:
                 ext = f".{fmt.lower()}"
                 path += ext
-            is_success, im_buf_arr = cv2.imencode(ext, img_out)
-            if is_success:
-                im_buf_arr.tofile(path)
-                if self.current_img_path:
-                    self._set_page_state(self.current_img_path, PageState.EXPORTED)
+            try:
+                write_rgb_image(path, composited)
+            except (OSError, cv2.error) as exc:
+                logger.error(f"Image export failed: {exc}")
+                QMessageBox.warning(self, tr("main.export_2"), str(exc))
+                return
+            if self.current_img_path:
+                self._set_page_state(self.current_img_path, PageState.EXPORTED)
 
     def on_editor_bridge(self, target="photoshop"):
         """Send the current page to the selected external editor."""
@@ -1394,15 +1431,9 @@ class MainWindow(QMainWindow):
         if not self._confirm_unplaced_texts([self.current_img_path]):
             return
 
-        img_data = np.fromfile(self.current_img_path, dtype=np.uint8)
-        orig = cv2.imdecode(img_data, cv2.IMREAD_UNCHANGED)
+        orig = read_rgb_image(self.current_img_path)
 
         if orig is not None:
-            if len(orig.shape) == 3 and orig.shape[2] == 4:
-                orig = cv2.cvtColor(orig, cv2.COLOR_BGRA2RGBA)
-            else:
-                orig = cv2.cvtColor(orig, cv2.COLOR_BGR2RGB)
-
             composited = self.canvas.get_composited_image()
             self.setCursor(Qt.WaitCursor)
             if target == "photoshop":

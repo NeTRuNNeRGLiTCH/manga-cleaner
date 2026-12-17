@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 
 #/////////////////////////////////#
 #      FILESYSTEM ARCHITECT       #
@@ -24,9 +25,29 @@ class Paths:
     LOCALES_USER = os.path.join(BASE_DIR, "locales")        # Next to executable: community translations
     LOCALES_BUNDLED = os.path.join(BUNDLE_DIR, "locales")  # Inside bundle: packaged defaults
 
-    @staticmethod
-    def initialize():
-        for p in [Paths.MODELS, Paths.LOGS, Paths.CACHE, Paths.PROCESSED, Paths.TRANSLATIONS]:
+    @classmethod
+    def initialize(cls):
+        # Keep portable installations together when the application directory
+        # is writable. Installed Linux applications may live under /opt or /usr.
+        try:
+            for directory in (cls.MODELS, cls.LOGS, cls.CACHE, cls.PROCESSED, cls.TRANSLATIONS):
+                os.makedirs(directory, exist_ok=True)
+                with tempfile.TemporaryFile(dir=directory):
+                    pass
+        except OSError:
+            if os.name == "nt":
+                data_root = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+            else:
+                data_root = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+            data_root = os.path.join(data_root, "MangaCleanerStudio")
+            cls.MODELS = os.path.join(data_root, "models")
+            cls.LOGS = os.path.join(data_root, "logs")
+            cls.CACHE = os.path.join(data_root, "cache")
+            cls.PROCESSED = os.path.join(data_root, "processed")
+            cls.TRANSLATIONS = os.path.join(data_root, "translations")
+            cls.LOCALES_USER = os.path.join(data_root, "locales")
+
+        for p in [cls.MODELS, cls.LOGS, cls.CACHE, cls.PROCESSED, cls.TRANSLATIONS, cls.LOCALES_USER]:
             os.makedirs(p, exist_ok=True)
 
     @staticmethod

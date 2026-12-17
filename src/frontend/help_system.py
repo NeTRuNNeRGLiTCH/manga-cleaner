@@ -13,7 +13,7 @@ class HelpSystem(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("help.manga_cleaner_studio_manual"))
         self.resize(740, 560)
-        self.setStyleSheet("background-color: #121217; color: #e0e0e0; font-family: 'Segoe UI';")
+        self.setStyleSheet("background-color: #121217; color: #e0e0e0;")
         
         layout = QVBoxLayout(self)
         tabs = QTabWidget()

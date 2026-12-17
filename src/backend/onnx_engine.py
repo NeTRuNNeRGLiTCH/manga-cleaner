@@ -8,6 +8,8 @@ from src.utils.logger import logger
 
 class ONNXEngine:
     def __init__(self, model_path):
+        # Windows removes the DLL search directory when its handle is closed.
+        self._dll_directories = []
         if sys.platform == "win32":
             import site
             from pathlib import Path
@@ -27,8 +29,8 @@ class ONNXEngine:
             for d in search_dirs:
                 if d.is_dir():
                     try:
-                        os.add_dll_directory(str(d))
-                    except Exception:
+                        self._dll_directories.append(os.add_dll_directory(str(d)))
+                    except OSError:
                         pass
                     os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
 
@@ -90,8 +92,12 @@ class ONNXEngine:
                     sess_options=sess_opt,
                     providers=[('CUDAExecutionProvider', cuda_options), 'CPUExecutionProvider']
                 )
-                self.device = "GPU"
-                success = True
+                # ONNX Runtime may silently fall back to CPU when CUDA fails.
+                success = "CUDAExecutionProvider" in self.session.get_providers()
+                if success:
+                    self.device = "GPU"
+                else:
+                    logger.warning("CUDA provider failed to initialize; using CPU.")
             except Exception as e:
                 logger.warning(f"CUDA initialization error: {e}")
 
