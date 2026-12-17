@@ -60,6 +60,11 @@ class MainWindow(QMainWindow):
         self.history = HistoryManager(Config.MAX_HISTORY)
         self.batch_engine = BatchEngine()
         self.worker_thread = None
+        self._closing_requested = False
+        self._background_shutdown = False
+        self._close_timer = QTimer(self)
+        self._close_timer.setInterval(100)
+        self._close_timer.timeout.connect(self._check_close_ready)
         self.is_batching = False
         
         # Tool & Category States
@@ -91,6 +96,54 @@ class MainWindow(QMainWindow):
         self.timer.start(2000)
         QTimer.singleShot(600, self.prompt_model_setup_on_first_run)
         logger.info("--- STUDIO INTERFACE READY ---")
+
+    def closeEvent(self, event):
+        """Keep processing alive until the requested work has finished."""
+        if self._closing_requested:
+            event.ignore()
+            return
+        if self.worker_thread is not None or self.is_batching or self.task_queue:
+            self._closing_requested = True
+            self.setEnabled(False)
+            self.statusBar().showMessage(tr(
+                "main.processing_queued_pending", pending=len(self.task_queue) + 1
+            ))
+            self._close_timer.start()
+            event.ignore()
+            return
+        self.shutdown_background()
+        super().closeEvent(event)
+
+    def _check_close_ready(self):
+        """Poll without blocking the GUI while queued work completes."""
+        if self.worker_thread is not None or self.is_batching or self.task_queue:
+            self.statusBar().showMessage(tr(
+                "main.processing_queued_pending", pending=len(self.task_queue) + 1
+            ))
+            return
+        self._close_timer.stop()
+        self._closing_requested = False
+        self.close()
+
+    def shutdown_background(self):
+        """Join owned threads and processes before the application exits."""
+        if self._background_shutdown:
+            return
+        self._background_shutdown = True
+        self._close_timer.stop()
+        self.timer.stop()
+        if self.worker_thread is not None:
+            self.worker_thread.quit()
+            self.worker_thread.wait()
+            self.worker_thread = None
+        from src.backend.workers import shutdown_workers
+        try:
+            shutdown_workers()
+        finally:
+            import sys
+            photopea = sys.modules.get("src.backend.photopea")
+            if photopea is not None:
+                photopea.PhotopeaBridge._close_server()
 
     def prompt_model_setup_on_first_run(self):
         """Offer optional model downloads once when the application has no models."""
@@ -866,6 +919,10 @@ class MainWindow(QMainWindow):
         self.completed_lama_tasks = 0
         self._update_queue_ui()
 
+        if self._closing_requested:
+            logger.error(f"Processing stopped during shutdown: {message}")
+            return
+
         required_model = {"ocr": "ocr", "clean": "lama"}.get(task)
         if required_model and not ModelManager.is_available(required_model):
             if self.ensure_model_available(required_model):
@@ -1221,6 +1278,9 @@ class MainWindow(QMainWindow):
         self.setCursor(Qt.ArrowCursor)
         if not editor_success:
             QMessageBox.warning(self, tr("main.editor_error"), tr("main.could_not_send_to_capitalize_res", capitalize=self.batch_engine.export_format.capitalize(), res=self.batch_engine.output_dir))
+            return
+
+        if self._closing_requested:
             return
             
         if self.batch_engine.export_format == "none":

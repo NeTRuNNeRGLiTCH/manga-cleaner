@@ -132,6 +132,7 @@ def main():
     # 5. Launch Main Studio
     try:
         window = MainWindow()
+        app.aboutToQuit.connect(window.shutdown_background)
         window.show()
         sys.exit(app.exec())
     except Exception as e:

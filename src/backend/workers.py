@@ -12,10 +12,13 @@ from src.utils.logger import logger
 _pool = None
 _progress_manager = None
 _progress_manager_lock = threading.Lock()
+_shutting_down = False
 
 
 def get_pool():
     global _pool
+    if _shutting_down:
+        raise RuntimeError("AI workers are shutting down")
     if _pool is None:
         logger.info("[+] Initializing new ProcessPoolExecutor for background AI tasks.")
         _pool = ProcessPoolExecutor(max_workers=1)
@@ -25,12 +28,29 @@ def get_pool():
 def get_progress_manager():
     """Lazily create one manager for progress queues used by LaMa tasks."""
     global _progress_manager
+    if _shutting_down:
+        raise RuntimeError("AI workers are shutting down")
     if _progress_manager is None:
         with _progress_manager_lock:
             if _progress_manager is None:
                 logger.info("[+] Initializing shared progress queue manager.")
                 _progress_manager = multiprocessing.Manager()
     return _progress_manager
+
+
+def shutdown_workers():
+    """Join the AI process before releasing its progress manager."""
+    global _pool, _progress_manager, _shutting_down
+    _shutting_down = True
+    pool, _pool = _pool, None
+    manager, _progress_manager = _progress_manager, None
+    try:
+        if pool is not None:
+            logger.info("[i] Waiting for the AI process to shut down.")
+            pool.shutdown(wait=True)
+    finally:
+        if manager is not None:
+            manager.shutdown()
 
 # Top-level functions so Windows can send them to the background process
 def _run_ocr_process(cv_img, language):
