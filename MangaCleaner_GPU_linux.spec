@@ -10,7 +10,8 @@ block_list = [
     'win32com', 'winreg', 'pywin32'
 ]
 
-# NVIDIA CUDA packages used by ONNX Runtime
+# ONNX Runtime 1.24.1 uses CUDA 12 on Linux. These per-component package
+# namespaces are installed by the matching *-cu12 wheels in requirements_linux.txt.
 nvidia_package_candidates = {
     'nvidia-cublas': ['nvidia.cublas', 'nvidia_cublas'],
     'nvidia-cuda-nvrtc': ['nvidia.cuda_nvrtc', 'nvidia_cuda_nvrtc'],
@@ -88,9 +89,7 @@ forbidden_keywords = [
     'libqt6virtualkeyboard',
     'translations',
 
-    # Strip Unused CUDA / cuDNN bloat
-    'libcudnn_adv',       # RNN / Attention module (~250MB)
-    'libcurand',          # Random number generator (~80MB)
+    # Keep cuDNN and CUDA runtime libraries: providers may load them dynamically.
     'libnvblas',          # NVBLAS (~10MB)
 ]
 

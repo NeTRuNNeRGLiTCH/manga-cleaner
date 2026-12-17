@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <pattern id="checker" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="8" fill="#FFFFFF"/>
+      <path d="M0 0h4v4H0zM4 4h4v4H4z" fill="#C9CED6"/>
+    </pattern>
+  </defs>
+  <rect x="7" y="5" width="57" height="88" rx="3" fill="url(#checker)" stroke="#1A1D20" stroke-width="3"/>
+  <path d="m12 11 25 0 3 19H12zM43 11h16v19H46zM12 34h47v22H12zM12 60h22v27H12zM37 60h22v27H37z" fill="url(#checker)" stroke="#1A1D20" stroke-width="2.4" stroke-linejoin="round"/>
+  <g fill="#FFFFFF" fill-opacity=".86" stroke="#1A1D20" stroke-width="1.8" stroke-linejoin="round">
+    <path d="M51 14c-5 0-8 3-8 7 0 3 2 5 6 6l-1 3 5-3c5 0 8-3 8-7s-4-6-10-6Z"/>
+    <path d="M27 37c-7 0-11 3-11 8s4 8 10 8l-2 4 7-4c7 0 12-3 12-8s-6-8-16-8ZM22 63c-4 0-7 3-7 6s3 6 7 6l-1 3 5-3c5 0 8-2 8-6s-4-6-12-6Z"/>
+  </g>
+  <rect x="60" y="62" width="35" height="31" rx="5" fill="#00C8E8" stroke="#1A1D20" stroke-width="2.7"/>
+  <path d="M65 77c5-7 16-7 22 0-6 7-17 7-22 0Z" fill="#FFFFFF" stroke="#1A1D20" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="76" cy="77" r="3.5" fill="#00A2FF" stroke="#1A1D20" stroke-width="1.4"/>
+  <path d="M59 68v-4h5m22 0h5v5m0 16v5h-5m-22 0h-5v-5" stroke="#00A2FF" stroke-width="2.8" stroke-linecap="round"/>
+</svg>

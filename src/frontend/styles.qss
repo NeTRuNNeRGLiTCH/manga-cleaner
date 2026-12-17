@@ -63,6 +63,23 @@ QPushButton:checked {
     color: #00d4ff;
 }
 
+#ExportImageBtn {
+    background-color: #b91c2b;
+    color: #ffffff;
+    border: 1px solid #ef3340;
+    font-size: 11px;
+}
+
+#ExportImageBtn:hover {
+    background-color: #d92335;
+}
+
+#ExportImageBtn:disabled {
+    background-color: #302027;
+    color: #777777;
+    border-color: #56333a;
+}
+
 /* Sliders */
 QSlider::groove:horizontal {
     border: 1px solid #2a2a32;

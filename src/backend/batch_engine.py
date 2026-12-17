@@ -1,6 +1,7 @@
 import os
-import cv2
+import unicodedata
 from src.utils.config import Config
+from src.utils.image_io import write_rgb_image
 from src.utils.paths import Paths
 from src.utils.logger import logger
 
@@ -21,9 +22,21 @@ class BatchEngine:
         self.current_index = 0
 
         if self.export_format and self.export_format != "none":
-            batch_id = Config.get_next_batch_id()
-            self.output_dir = os.path.join(Paths.PROCESSED, batch_id)
-            os.makedirs(self.output_dir, exist_ok=True)
+            stems = [unicodedata.normalize("NFC", os.path.splitext(os.path.basename(p))[0]).casefold()
+                     for p in self.files]
+            if len(stems) != len(set(stems)):
+                raise OSError("Batch pages have duplicate filenames without extensions.")
+            # Never overwrite a previous batch after the counter wraps or is reset.
+            for _ in range(65535):
+                batch_id = Config.get_next_batch_id()
+                self.output_dir = os.path.join(Paths.PROCESSED, batch_id)
+                try:
+                    os.makedirs(self.output_dir, exist_ok=False)
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                raise OSError("No unused batch directory is available.")
         else:
             self.output_dir = ""
             
@@ -47,20 +60,7 @@ class BatchEngine:
         filename = f"{orig_name}_cleaned.{ext}"
         save_path = os.path.join(self.output_dir, filename)
         
-        # Handle alpha channel conversions on export
-        if len(cv_img.shape) == 3 and cv_img.shape[2] == 4:
-            out_bgr = cv2.cvtColor(cv_img, cv2.COLOR_RGBA2BGRA)
-            if ext.lower() in ['jpg', 'jpeg']:
-                out_bgr = cv2.cvtColor(out_bgr, cv2.COLOR_BGRA2BGR)
-        else:
-            out_bgr = cv2.cvtColor(cv_img, cv2.COLOR_RGB2BGR)
-
-        if not cv2.imwrite(save_path, out_bgr):
-            try:
-                os.remove(save_path)
-            except OSError:
-                pass
-            raise OSError(f"OpenCV could not write the output image: {save_path}")
+        write_rgb_image(save_path, cv_img)
         
         logger.info(f"[+] Successfully Saved Cleaned: {filename}")
         self.current_index += 1

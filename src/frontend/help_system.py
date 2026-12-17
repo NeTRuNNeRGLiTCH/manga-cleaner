@@ -1,6 +1,8 @@
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QTabWidget, QTextEdit, QPushButton
+from html import escape
+from PySide6.QtWidgets import QDialog, QVBoxLayout, QTabWidget, QTextEdit, QTextBrowser, QPushButton
 from src.utils.system_info import SystemMonitor
 from src.utils.i18n import tr
+from src.utils.paths import Paths
 
 #/////////////////////////////////#
 #    STUDIO KNOWLEDGE BASE        #
@@ -11,7 +13,7 @@ class HelpSystem(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("help.manga_cleaner_studio_manual"))
         self.resize(740, 560)
-        self.setStyleSheet("background-color: #121217; color: #e0e0e0; font-family: 'Segoe UI';")
+        self.setStyleSheet("background-color: #121217; color: #e0e0e0;")
         
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
@@ -35,6 +37,30 @@ class HelpSystem(QDialog):
         )
 
         # ==========================================
+        # TAB 3: PAGE STATUS ICONS
+        # ==========================================
+        tab_page_states = QTextBrowser()
+        tab_page_states.setReadOnly(True)
+        tab_page_states.setSearchPaths([Paths.ASSETS])
+        page_states = (
+            "unmodified", "modified", "waiting", "ready",
+            "ocr_done", "exported", "pending_dialogues", "error",
+        )
+        state_rows = []
+        for state in page_states:
+            icon = f"icon_{state}.svg"
+            name = escape(tr(f"help.page_state_{state}_name"))
+            description = escape(tr(f"help.page_state_{state}_description"))
+            state_rows.append(
+                f"<li style='margin-bottom:8px;'><img src='{icon}' width='24' height='24' "
+                f"alt='{name}'/> <b>{name}:</b> {description}</li>"
+            )
+        tab_page_states.setHtml(
+            f"<h3 style='color:#00d4ff;'>{escape(tr('help.page_states_heading'))}</h3>"
+            f"<p>{escape(tr('help.page_states_intro'))}</p><ul>{''.join(state_rows)}</ul>"
+        )
+
+        # ==========================================
         # TAB 3: TYPESETTER & FONT MANAGER
         # ==========================================
         tab_typesetter = QTextEdit()
@@ -46,8 +72,8 @@ class HelpSystem(QDialog):
         # ==========================================
         # TAB 4: TRANSLATOR (.TXT SCRIPT)
         # ==========================================
-        tab_translator = QTextEdit()
-        tab_translator.setReadOnly(True)
+        tab_translator = QTextBrowser()
+        tab_translator.setOpenExternalLinks(True)
         tab_translator.setHtml(
             tr("help.tab_translator_html")
         )
@@ -73,10 +99,19 @@ class HelpSystem(QDialog):
         
         tabs.addTab(tab_shortcuts, tr("help.shortcuts"))
         tabs.addTab(tab_cleaner, tr("help.cleaner_manual"))
+        tabs.addTab(tab_page_states, tr("help.page_states"))
         tabs.addTab(tab_typesetter, tr("help.typesetter"))
         tabs.addTab(tab_translator, tr("help.translator_txt"))
         tabs.addTab(tab_stitch_batch, tr("help.stitcher_batch"))
         tabs.addTab(tab_hardware, tr("help.hardware"))
+
+        # ==========================================
+        # TAB 7: GITHUB & CREDITS
+        # ==========================================
+        tab_github = QTextBrowser()
+        tab_github.setOpenExternalLinks(True)
+        tab_github.setHtml(tr("help.tab_github_html"))
+        tabs.addTab(tab_github, tr("help.github"))
         layout.addWidget(tabs)
         
         close_btn = QPushButton(tr("help.close"))

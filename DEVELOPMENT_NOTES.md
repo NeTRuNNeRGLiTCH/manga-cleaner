@@ -67,3 +67,31 @@ Previously confirmed unused members/imports were removed during the preceding cl
 ## Review limits
 
 These notes come from source inspection and reference searches. The application was not benchmarked with large chapters, a large font inventory, or a packaged build as part of this review. Reproduce and measure the relevant behavior before prioritizing performance changes, and validate functional behavior after implementation.
+
+## Local IPC bridge implementation review (2026-12-15)
+
+Compared `Bridge Manga Translate y Manga Cleaner.md` with the current source in both repositories. The bridge's primary workflow is implemented, but several documented safeguards and behaviors are not fully implemented or have not been functionally verified.
+
+### Implemented
+
+- **Local transport:** Manga Cleaner listens through `QLocalServer` on the shared `manga-cleaner-studio-bridge-v1` endpoint; Manga Translate sends through `QLocalSocket`. The request uses UTF-8 JSON terminated by a newline. No web server, IP network, shared-memory mapping, or temporary transport file is used.
+- **Opt-in listener:** Cleaner exposes “Listen to Manga Translate Studio”, saves the preference in `cache/MC_bridge_settings.json`, defaults to off, restores an enabled preference on startup, and closes the listener when disabled or when the application exits. It requests Qt's `UserAccessOption` when available.
+- **Request validation:** Cleaner requires the exact source, action, format, protocol version, and message fields. It verifies the HMAC-SHA-256 signature, timestamp window, UUID request ID, replay status for the current session, `.txt` display name, UTF-8 script payload, 5 MiB size limit, loaded project, and parseable script containing dialogue. It rejects requests before showing the import prompt when validation fails.
+- **Shared import path:** Disk and bridge imports use `import_script_text()`. The bridge confirmation shows series/chapter and a live summary; its checkboxes let the user choose filename or image-order matching and replacement or append behavior for that import. Importing starts only after the user accepts.
+- **Three Translate actions:** The Manga Cleaner TXT export dialog offers **Both**, **Send to Manga Cleaner**, and **Export TXT** as a single-choice group. It hides content/subtext controls for this format, keeps the destination folder visible, and restores the other format controls when the format changes.
+- **Save and send behavior:** The final script is generated once. **Both** saves it before sending; **Send** sends without first writing a file; **Export TXT** saves without connecting. Failed send-only requests offer a save fallback, while **Both** retains the saved file and reports the delivery failure separately.
+- **Data scope:** The bridge message contains the script and suggested filename plus series/chapter metadata. It does not include image bytes, absolute file paths, or provider API credentials. The import prompt is the user's approval step; receiving a request alone does not queue its text.
+
+### Gaps and limits found
+
+- **Translate version is not checked by the protocol.** The UI/help states that Manga Translate Studio 1.7.1 v2 or later is required, but the message has no sender-version field and Cleaner only checks `protocol: 1`. Compatibility therefore depends on the sender implementing the shared protocol; Cleaner does not enforce the stated minimum version.
+- **Concurrent prompts are not serialized.** Cleaner accepts up to four in-flight socket connections, but a valid request immediately opens a modal confirmation. There is no separate request queue or explicit “another confirmation is open” rejection. Incoming requests during that modal event loop may trigger nested confirmations, contrary to the design note's safe queue/reject requirement.
+- **Disabling listening does not explicitly cancel an already-open confirmation.** The listener closes on toggle, but the modal confirmation blocks interaction with the parent panel, and the request dialog is not tied to listener state. The documented cancel-on-disable behavior is therefore not available as specified.
+- **No final import outcome is returned to Translate.** The sender receives `request_received` as soon as Cleaner has validated and displayed the request. Translate can report delivery/receipt, but cannot tell whether the user later accepted or canceled. The design marked a second response as optional, so this is a deferred enhancement rather than a required first-version behavior.
+- **Replay tracking is session-only.** Request IDs are remembered in memory for the timestamp window and are forgotten after Cleaner restarts. The timestamp still limits the lifetime of captured requests, but a still-valid request could be replayed after a restart.
+- **The HMAC key is embedded in both applications.** The code and the research document correctly describe it as a protocol/integrity filter, not strong sender authentication. A local process able to inspect either executable could recover the key and forge a request; the bridge does not verify the sending process identity.
+- **Runtime/package verification remains outstanding.** This review inspected source only. It did not run both applications together, test Windows/Linux packaged builds, or exercise malformed, duplicate, oversized, canceled, and simultaneous requests. The earlier research note also records that Python startup was blocked in the editing environment.
+
+### Recommended follow-up
+
+Before treating the bridge as fully verified, add a single-prompt request queue or reject additional valid requests explicitly; define what disabling the listener does to a pending prompt; decide whether a final accepted/canceled response is useful; and add a runtime version/capability handshake if Cleaner must enforce the 1.7.1 v2 minimum. Then exercise the acceptance cases with both development and packaged applications on supported platforms. Keep the HMAC limitation clear unless a stronger, OS-protected pairing mechanism is introduced.

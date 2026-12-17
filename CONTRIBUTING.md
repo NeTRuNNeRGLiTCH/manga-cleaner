@@ -1,106 +1,238 @@
 # Contributing to Manga Cleaner Studio
 
-Thank you for your interest in contributing to **Manga Cleaner Studio**! We welcome bug fixes, architecture optimizations, translation models, and new features from the scanlation and developer communities.
+Thank you for your interest in contributing to **Manga Cleaner Studio**! We welcome bug fixes, performance optimizations, AI pipeline improvements, and localization audits from the developer and scanlation communities.
 
 ---
 
 ## 📜 Licensing Notice (Apache 2.0)
 
-Starting with **v3.3.2**, Manga Cleaner Studio is licensed under the **Apache License 2.0**.
+Starting with **v3.3.2**, Manga Cleaner Studio transitioned from the **MIT License** to the **Apache License 2.0** (releases prior to v3.3.2 remain under the MIT License).
 
-By submitting a Pull Request, you agree that your contributions will be licensed under the Apache 2.0 terms. Key implications:
+By submitting a Pull Request, you agree that your contributions will be licensed under the Apache 2.0 terms:
+
 * **Patent Grant:** Express grant of patent rights from contributors to users.
-* **Open Source Continuity:** Ensures the core restoration suite remains free and accessible to the scanlation community while protecting creators against patent claims.
+* **Open Source Continuity:** Ensures the core restoration suite remains free and accessible while protecting contributors against patent claims.
 * **State Changes:** Any modified files must carry prominent notices stating that you changed the files.
 
 ---
 
-## 🛠️ Development Setup
+## 🗂️ Project Architecture & Directory Structure
 
-1. **Fork the repository** on GitHub.
-2. **Clone your fork** locally:
-   ```bash
-   git clone https://github.com/YOUR-USERNAME/manga-cleaner.git
-   cd manga-cleaner
-   ```
+Manga Cleaner Studio separates GUI rendering, image/AI workers, and shared utilities into distinct modules:
 
-3. **Create and activate a virtual environment:**
-```bash
-   # Windows
-   python -m venv venv
-   .\venv\Scripts\activate
+```text
+manga-cleaner/
+├── assets/                         # Application icons and bundled UI SVG assets
+├── .github/
+│   └── workflows/
+│       └── build.yml               # Validates locale approvals before release builds
+├── locales/                        # Language JSON catalogs and index (see TRANSLATION.md)
+├── src/
+│   ├── backend/                    # Image processing, AI, batch, and export logic
+│   │   ├── ai_manager.py           # AI model inference and cleanup
+│   │   ├── batch_engine.py         # Batch job setup and processing queue
+│   │   ├── model_manager.py        # AI model locations and Hugging Face downloads
+│   │   ├── onnx_engine.py          # ONNX runtime setup and inference helpers
+│   │   ├── photopea.py             # Photopea integration
+│   │   ├── photoshop.py            # Adobe Photoshop integration
+│   │   ├── processor.py            # Image processing pipeline
+│   │   ├── stitcher.py             # Lossless vertical page stitching
+│   │   ├── translator.py           # Translation script parsing, local bridge, and sync
+│   │   └── workers.py              # Background QThread processing workers
+│   ├── frontend/                   # PySide6 windows, widgets, canvas, and styles
+│   │   ├── batch_setup_dialog.py   # Batch scan and export card dialogs
+│   │   ├── canvas.py               # Image canvas and interactive text gizmos
+│   │   ├── help_system.py          # In-app help window, state legend, and guides
+│   │   ├── main_window.py          # Main application window and controller
+│   │   ├── model_manager_dialog.py # Model information and download UI
+│   │   ├── project_reset.py        # Project reset and session cleanup controller
+│   │   ├── styles.qss              # Obsidian Dark Theme stylesheet
+│   │   ├── typesetter_panel.py     # Typesetting controls and dialogue queue
+│   │   └── widgets.py              # Shared custom UI widgets
+│   └── utils/                      # Configuration, localization, paths, and logging
+│       ├── config.py               # Application constants and settings
+│       ├── history.py              # Context-aware undo and redo history
+│       ├── i18n.py                 # Single-catalog loader and verification checks
+│       ├── logger.py               # Application logging
+│       ├── paths.py                # Runtime and resource path handling
+│       └── system_info.py          # System and hardware monitoring
+├── tests/
+│   └── test_i18n.py                # Catalog loading, approval, and fingerprint tests
+├── tools/                          # Localization extraction, migration, and validation
+│   ├── check_locales.py            # Compare, complete, approve, and release-check catalogs
+│   ├── extract_strings.py          # Find visible strings in the source
+│   ├── fix_leftovers.py            # Apply reviewed one-time migration fixes
+│   └── migrate_to_tr.py            # Migrate visible text to translation calls
+├── .gitignore                      # Excluded local, generated, and runtime files
+├── build.py                        # Interactive native-platform PyInstaller target selector
+├── build.sh                        # Linux CPU/GPU build setup and launcher
+├── CONTRIBUTING.md                 # Development, architecture, and build guidelines
+├── DEVELOPMENT_NOTES.md            # Performance and maintenance review follow-ups
+├── LICENSE                         # Apache 2.0 license
+├── main.py                         # Application entry point
+├── MangaCleaner_CPU.spec           # Windows CPU PyInstaller build
+├── MangaCleaner_CPU_clean.spec     # Minimal Windows CPU PyInstaller build
+├── MangaCleaner_CPU_linux.spec     # Linux CPU PyInstaller build
+├── MangaCleaner_GPU.spec           # Windows GPU PyInstaller build
+├── MangaCleaner_GPU_linux.spec     # Linux GPU PyInstaller build
+├── README.md                       # Project overview and user quickstart
+├── requirements.txt                # Windows and general Python dependencies
+├── requirements_linux.txt          # Linux Python dependencies
+└── TRANSLATION.md                  # Localization and catalog workflow
 
-   # Linux / macOS
-   python3 -m venv venv
-   source venv/bin/activate
-
-   ```
-
-
-4. **Install runtime dependencies:**
-```bash
-pip install -r requirements.txt
 ```
 
-
-*(For Linux development, use `pip install -r requirements_linux.txt`.)*
-
-5. **Download AI models when needed:** Launch the application and use the first-run model setup dialog, or open **AI Models** from the toolbar. The downloader saves models from the configured Hugging Face repository into the `models/` directory. No `models.zip` is required.
+Runtime data (`cache/`, `models/`, `translations/`), build outputs (`build/`, `dist/`), and processed images are generated or downloaded separately and excluded from version control.
 
 ---
 
-## ⚙️ Development & Compilation (Packaging)
+## 🛠️ Development Environment Setup
 
-These instructions are intended for developers compiling standalone binary releases from source. Verify that your platform dependencies match the target build.
+1. **Fork the repository** on GitHub and clone your fork locally:
+```bash
+git clone https://github.com/YOUR-USERNAME/manga-cleaner.git
+cd manga-cleaner
 
-### Native PyInstaller builds
-
-Use Python 3.12 and build on the target operating system: Windows builds must run on Windows, and Linux builds must run on Linux. PyInstaller does not cross-compile between these platforms. Linux builds may run inside a properly configured Linux container or virtual machine.
-
-Install the project dependencies for the selected platform. `build.py` checks for PyInstaller and installs the release-pinned version (`6.18.0`) into the active Python environment if it is missing; this requires an internet connection. The build tool is not added to the application's runtime requirements.
-
-For Linux GPU builds, install `requirements_linux.txt`. Before a Windows GPU build, install the CUDA DLL packages used by the release workflow:
-
-```powershell
-python -m pip install nvidia-cuda-runtime-cu12 nvidia-cudnn-cu12 nvidia-cublas-cu12 nvidia-cufft-cu12 nvidia-curand-cu12
 ```
 
-On Linux, `bash build.sh` provides an interactive CPU/GPU selector and creates a separate Python 3.12 build environment for each variant. Install the required system libraries first (Debian/Ubuntu example):
+
+2. **Create and activate a virtual environment** (Python 3.10–3.12):
+```bash
+# Windows
+python -m venv venv
+.\venv\Scripts\activate
+
+# Linux / macOS
+python3 -m venv venv
+source venv/bin/activate
+
+```
+
+
+3. **Install runtime dependencies:**
+```bash
+# Windows / Default CPU
+pip install -r requirements.txt
+
+# Linux (including NVIDIA GPU support)
+pip install -r requirements_linux.txt
+
+```
+
+
+4. **Launch and fetch AI models:**
+```bash
+python main.py
+
+```
+
+
+On first launch, use the model setup prompt (or open **AI Models** in the top toolbar) to download the required ONNX models from Hugging Face into `models/`.
+
+---
+
+## ⚙️ Building Standalone Executables (PyInstaller)
+
+Builds must be compiled natively on the target operating system (Windows targets on Windows; Linux targets on Linux, containers, or VMs). PyInstaller does not cross-compile between platforms.
+
+`build.py` automatically checks the active Python environment for PyInstaller and installs the pinned version (`6.18.0`) via `pip` if missing (requires internet access; PyInstaller is not added to runtime requirements).
+
+### Linux Builds (`build.sh`)
+
+Install the required system libraries first (Debian/Ubuntu example):
 
 ```bash
 sudo apt-get install python3.12-venv libgl1 libglib2.0-0 libegl1 libxkbcommon-x11-0 libdbus-1-3
-bash build.sh
+
 ```
 
-You can also run `bash build.sh cpu`, `bash build.sh gpu`, or `bash build.sh all`. The script installs Python dependencies and PyInstaller in its isolated build environments; it does not run `sudo` or install system packages itself.
+Run the interactive CPU/GPU selector, or pass a target directly:
 
-Run the unified selector to choose a native target:
+```bash
+bash build.sh
+bash build.sh cpu
+bash build.sh gpu
+bash build.sh all
+
+```
+
+`build.sh` creates isolated Python 3.12 environments under `build/`, installs `requirements_linux.txt` and PyInstaller, and invokes `build.py`. To specify a custom interpreter path, set `PYTHON` (e.g., `PYTHON=python3.12 bash build.sh cpu`).
+
+### Windows GPU Prerequisites
+
+Before building the Windows GPU target, install the CUDA 12 runtime DLL packages in your build environment:
+
+```powershell
+python -m pip install nvidia-cuda-runtime-cu12 nvidia-cudnn-cu12 nvidia-cublas-cu12 nvidia-cufft-cu12 nvidia-curand-cu12
+
+```
+
+### Target Selector (`build.py`)
+
+Run the interactive target selector or pass CLI flags directly:
 
 ```bash
 python build.py
-```
-
-The selector can also be used from a terminal or automation:
-
-```bash
 python build.py --list
 python build.py --target windows-cpu-clean
-python build.py --all
+python build.py --all --yes
+
 ```
 
-Target names are `windows-cpu`, `windows-cpu-clean`, `windows-gpu`, `linux-cpu`, and `linux-gpu`. Only targets for the current operating system are offered. Each target retains its specialized `.spec` file and uses separate `build/<target>/` and `dist/<target>/` directories. Windows GPU builds also copy installed CUDA DLLs into the package. ONNX model weights are downloaded by the application at runtime and must not be copied into the build output.
+* **Available Target IDs:** `windows-cpu`, `windows-cpu-clean`, `windows-gpu`, `linux-cpu`, and `linux-gpu` (only targets matching the host OS are shown).
+* **Flags:** `--all` builds every target supported on the current OS; `--yes` overwrites existing outputs without prompting.
+* **Isolation & Weights:** Each target uses its dedicated `.spec` file and outputs to separate `build/<target>/` and `dist/<target>/` directories. ONNX model weights are downloaded at runtime and must never be bundled into `dist/`.
 
 ---
 
-## 🌿 Git Branching Strategy
+## 📐 Coding Standards & Guidelines
 
-Before creating a branch, check the repository's current development branch and contribution instructions. The target branch may differ by release line; do not assume that `main` is the correct target for every change. Do not commit directly to a protected production branch.
+### 1. Separation of Concerns
 
-* **Target branch**: The branch specified by the maintainers for the feature or release line.
-* **Feature branches**: Use descriptive names:
-* `feat/<feature-name>` for new workspaces, UI modules, or AI pipelines.
-* `fix/<bug-description>` for bug patches and stability adjustments.
-* `refactor/<module>` for performance refactoring or cleanups.
+* **`src/frontend/`**: PySide6 GUI views, canvas rendering, transform gizmos, and widgets. Keep heavy image/AI computation out of the GUI thread.
+* **`src/backend/`**: File parsers, AI inference workers (`QThread`), export pipelines, local bridge handlers, and external editor integrations.
+* **`src/utils/`**: Configuration, path resolution, logging, i18n verification, and undo/redo history.
+
+### 2. Path Resolution & Cache Isolation
+
+* Always resolve runtime directories through `src.utils.paths.Paths` (`Paths.CACHE`, `Paths.TRANSLATIONS`, `Paths.MODELS`, etc.). **Never hardcode relative paths** like `./cache` or write inside `_internal/`.
+* **Shared Ecosystem Isolation:** Manga Cleaner Studio shares data directories with its sibling app (**Manga Translate Studio**). All JSON state/cache files created by Cleaner must use the `MC_` prefix (e.g., `MC_settings.json`, `MC_font_presets.json`, `MC_bridge_settings.json`) to prevent file collisions.
+
+### 3. Unicode Compatibility
+
+* Enforce **NFC normalization** (`unicodedata.normalize("NFC", text)`) when handling image filenames, script headers, or dialogue strings to prevent cross-platform mismatches across Windows, Linux, and macOS.
+
+### 4. UI Localization Workflow
+
+All user-visible strings must go through the localization system—never hardcode UI labels, tooltips, dialogs, or user-facing console `print()` messages.
+
+1. **Edit `en.json` Only:** Add new keys and English source strings exclusively to `locales/en.json`. (If `en.json` is missing at startup, the app displays a critical warning.)
+2. **Use Stable Keys & Named Placeholders:** Call `tr("area.key")` for static labels and `tr("area.saved_to", path=path)` for dynamic values. Keep internal IDs, file formats, and enum values separate from display text using `tr_label()` or `QComboBox` item data (`addItem(label, stable_id)` / `currentData()`).
+3. **Sync & Approve Catalogs:** Any edit to `en.json` invalidates existing secondary-catalog fingerprints. Before committing or building a release, run:
+```bash
+python tools/check_locales.py --approve
+python tools/check_locales.py --release
+
+```
+
+
+4. **New Languages & Audits:** Refer to [`TRANSLATION.md`](TRANSLATION.md) for catalog structure, reusable LLM translation prompts, and human linguistic audit rules.
+
+### 5. Code Quality
+
+* Keep internal code comments, docstrings, and commit messages in **English**.
+* Remove temporary debug `print()` calls before opening a PR; use `src.utils.logger` for runtime diagnostics.
+
+---
+
+## 🌿 Git Workflow & Pull Requests
+
+1. **Check the target branch:** Do not assume `main` is the active development branch for every release line. Check the repository's current default/development branch before branching, and never push directly to protected branches.
+2. **Create a descriptive feature branch:**
+* `feat/<feature-name>` — New workspaces, UI tools, or pipeline capabilities.
+* `fix/<bug-description>` — Bug fixes and stability patches.
+* `refactor/<module>` — Performance improvements and code cleanup.
+
 
 ```bash
 git checkout YOUR-TARGET-BRANCH
@@ -109,96 +241,23 @@ git checkout -b fix/text-gizmo-sensitivity
 
 ```
 
----
 
-## 📐 Coding Standards & Guidelines
-
-### 1. Architecture & Separation of Concerns
-
-* **`src/frontend/`**: PySide6 GUI views, canvas rendering, gizmos, and interactive widgets. Keep heavy computation out of the GUI thread.
-* **`src/backend/`**: File parsers, AI model workers (`QThread`), export engines, and external bridges (Photoshop/Photopea).
-* **`src/utils/`**: Configuration, paths, logging, and history management.
-
-### 2. Path Resolution & Environment Integrity
-
-* Always reference paths via `src.utils.paths.Paths` (`Paths.CACHE`, `Paths.TRANSLATIONS`, `Paths.MODELS`, etc.).
-* **Never hardcode relative paths** like `./cache` or write directly inside `_internal/`.
-* Verify that temporary files or user-generated scripts reside in directories ignored by `.gitignore`.
-
-### 3. Unicode & Multi-Language Compatibility
-
-* Enforce **NFC normalization** (`unicodedata.normalize("NFC", text)`) when handling image filenames or dialogue strings to ensure consistent cross-platform behavior between Windows, Linux, and macOS.
-
-### 4. UI Localization
-
-All new or changed user-visible text must use the localization system. Do not hard-code UI text in Python widgets, dialogs, tooltips, status messages, notifications, or help content, and do not use `print()` to show application messages to users.
-
-* Add new user-visible strings and keys to `locales/en.json` only. This is the original source catalog and must remain in the project. If it is missing, startup displays a critical warning; restore it from a clean source checkout.
-* Use `tr("area.key")` for normal UI text and named placeholders such as `tr("area.saved_to", path=path)` for dynamic values. Preserve placeholder names in every locale.
-* Keep internal IDs, file formats, paths, enum values, and values used by program logic stable and separate from translated labels. Use `tr_label()` for tool/category IDs and `QComboBox` item data (`addItem(label, stable_id)` / `currentData()`) when a combo selection is used by code.
-* Translate HTML/help content through catalog keys too. Preserve HTML structure, keyboard shortcut letters, and any literal tokens that users must enter.
-* After changing `en.json`, run `python tools/check_locales.py --approve`. For each locale missing keys, the tool offers to copy English source values into it. This keeps catalogs complete but does not translate the copied text; translators or translation models can localize those values later.
-* For a new language, an LLM with context from reviewing the codebase can generate the complete `locales/<code>.json` from `locales/en.json`; manual line-by-line translation is not required. Preserve every key, named placeholder, shortcut, and required markup, and provide the catalog's English and native language names. Then run `python tools/check_locales.py --approve locales/<code>.json`. The tool copies display names into `locales/index.json` and writes verification markers and fingerprints; do not create or edit those values manually. See [`TRANSLATION.md`](TRANSLATION.md) for a reusable LLM prompt and the review requirements.
-* Any change to `en.json` invalidates prior secondary-catalog approvals. Run `python tools/check_locales.py --approve` across all locales before building. `python tools/check_locales.py --release` is also required by the release workflow. `python tools/extract_strings.py` can help find hard-coded UI strings, but its report requires human review.
-* The verifier checks key coverage, named placeholders, and fingerprints. It cannot judge translation quality. LLM generation or structural approval does not count as a human language audit; mark a catalog as not audited until a fluent reviewer checks it. Structurally valid catalogs can still contain English values where translation is pending.
-* Run the relevant UI flow in at least one translated locale and in English when practical. Confirm that labels remain visible and controls still use their stable internal values.
-
-See [`TRANSLATION.md`](TRANSLATION.md) for the catalog format, runtime behavior, and detailed translation workflow.
-
-### 5. Code Quality & Formatting
-
-* Write clean, self-documenting code.
-* Keep internal code comments and docstrings in **English**.
-* Clean up redundant debug print statements before opening a PR (`src.utils.logger` should be used for diagnostics).
-
----
-
-## 🏷️ Versioning Scheme & Policy (SemVer)
-
-Manga Cleaner Studio follows a structured versioning format: **`v<MAJOR>.<MINOR>.<PATCH>`** (e.g., `v3.3.3`).
-
-When submitting bug fixes or new features, update `VERSION` in `src/utils/config.py` according to these rules:
-
-1. **PATCH (3rd number, 0–9):**
-   * **When to bump:** Bug fixes, stability patches, minor UI refinements, or sensitivity corrections (e.g., `v3.3.2` ➔ `v3.3.3`).
-   * Bumping this number leaves the `MAJOR` and `MINOR` numbers untouched.
-
-2. **MINOR (2nd number, 0–9):**
-   * **When to bump:** Major feature releases, new Studio workspaces, broad platform integrations, or multi-language system additions (e.g., upcoming `v3.4.0`).
-   * **Reset rule:** Incrementing `MINOR` automatically resets the `PATCH` number to `0` (e.g., `v3.3.3` ➔ `v3.4.0`).
-
-3. **MAJOR (1st number):**
-   * Reserved for core engine rewrites, breaking API changes, or complete architectural transitions (e.g., moving from Python `v3.x` to the planned C++ / DirectML `v4.0.0` engine).
-
----
-
-## 🚀 Submitting a Pull Request (PR)
-
-1. **Commit your changes**: Write clear, imperative commit messages:
+3. **Commit and push:**
 ```bash
 git commit -m "fix(canvas): stabilize text transform gizmo center and sensitivity"
+git push -u origin fix/text-gizmo-sensitivity
 
 ```
 
 
-2. **Push to your fork:**
-```bash
-git push -u origin <your-branch-name>
-
-```
-
-
-3. **Open the Pull Request:**
-* Target the upstream repository's default branch.
-* Provide a concise description of the problem solved and testing steps performed.
-* Include screenshots or recordings if the change modifies the interface or visual tools.
+4. **Open a Pull Request:**
+* Target the upstream development branch.
+* Describe the problem solved, outline your testing steps (including checking at least one translated locale alongside English if UI text changed), and attach screenshots or recordings for visual changes.
 
 
 
 ---
 
-## 💬 Community & Questions
+## 💬 Community & Issues
 
-If you encounter bugs, have suggestions, or want to discuss upcoming roadmap milestones, please open an **Issue** on GitHub.
-
-For user-facing text and language catalogs, follow [`TRANSLATION.md`](TRANSLATION.md). New UI text must be added to `locales/en.json` and accessed through the localization API; do not introduce hard-coded display strings.
+Have a bug report, workflow suggestion, or question about upcoming milestones? Open an **Issue** on GitHub. For translation contributions and catalog audits, see [`TRANSLATION.md`](TRANSLATION.md).

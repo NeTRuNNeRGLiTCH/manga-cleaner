@@ -401,6 +401,8 @@ class MangaCanvas(QGraphicsView):
         # Default text configuration
         self.text_items = []
         self.pending_texts = []  # Unplaced dialogue strings from .txt script
+        self.pending_text_index_provider = None
+        self.pending_text_placement_handler = None
         self.default_font_family = "Arial"
         self.default_font_size = 32
         self.default_text_color = QColor(0, 0, 0)
@@ -818,7 +820,23 @@ class MangaCanvas(QGraphicsView):
                     super().mousePressEvent(event)
                     return
                 else:
-                    if self.is_editing_text() or self.scene.selectedItems():
+                    if self.is_editing_text():
+                        focus_item = self.scene.focusItem()
+                        if focus_item:
+                            focus_item.clearFocus()
+                        self.scene.clearSelection()
+                        event.accept()
+                        return
+                    if 0 <= curr_pt.x() <= self.scene.width() and 0 <= curr_pt.y() <= self.scene.height():
+                        selected_pending_index = (
+                            self.pending_text_index_provider()
+                            if callable(self.pending_text_index_provider) else None
+                        )
+                        if selected_pending_index is not None and callable(self.pending_text_placement_handler):
+                            if self.pending_text_placement_handler(selected_pending_index, curr_pt):
+                                event.accept()
+                                return
+                    if self.scene.selectedItems():
                         focus_item = self.scene.focusItem()
                         if focus_item:
                             focus_item.clearFocus()

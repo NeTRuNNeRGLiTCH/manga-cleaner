@@ -44,7 +44,7 @@ def main():
     i18n.init(
         bundled_dir=Paths.LOCALES_BUNDLED,
         user_dir=Paths.LOCALES_USER,
-        settings_path=os.path.join(Paths.CACHE, "settings.json"),
+        settings_path=os.path.join(Paths.CACHE, "MC_settings.json"),
         system_locale=QLocale.system().name(),
     )
     
@@ -54,7 +54,8 @@ def main():
     # 3. Initialize App
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 9))
+    if os.name == "nt":
+        app.setFont(QFont("Segoe UI", 9))
     app.setApplicationName(Config.APP_NAME)
     app.setLayoutDirection(
         Qt.RightToLeft if i18n.current_language().lower().startswith("ar") else Qt.LeftToRight
@@ -131,6 +132,7 @@ def main():
     # 5. Launch Main Studio
     try:
         window = MainWindow()
+        app.aboutToQuit.connect(window.shutdown_background)
         window.show()
         sys.exit(app.exec())
     except Exception as e:

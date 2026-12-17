@@ -75,6 +75,7 @@ class ProjectResetController:
         # Drop all per-page references and history stacks.
         mw.image_sessions.clear()
         mw.pending_page_texts.clear()
+        mw._pending_dialogue_previous_states.clear()
         mw.page_states.clear()
         mw.task_queue.clear()
         mw.history = HistoryManager(Config.MAX_HISTORY)

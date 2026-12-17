@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase
@@ -43,20 +42,17 @@ class TypesetterPanel(QWidget):
         self.update_color_swatches()
 
     def _initialize_font_preferences(self):
-        """Prepare font preference state and migrate legacy settings when present."""
-        self.font_prefs_path = os.path.join(Paths.CACHE, "font_presets.json")
-        legacy_path = os.path.join(Paths.BUNDLE_DIR, "font_presets.json")
-        if not os.path.exists(self.font_prefs_path) and os.path.exists(legacy_path):
-            try:
-                shutil.move(legacy_path, self.font_prefs_path)
-            except Exception as exc:
-                logger.warning(f"Could not migrate legacy font presets: {exc}")
+        """Prepare Manga Cleaner font preferences in its namespaced cache file."""
+        self.font_prefs_path = os.path.join(Paths.CACHE, "MC_font_presets.json")
 
         self.favorite_fonts = set()
         self.font_aliases = {}
         self.fav_only_pref = False
-        self.last_selected_font = "Arial"
+        self.last_selected_font = (
+            "Arial" if os.name == "nt" else QFontDatabase.systemFont(QFontDatabase.GeneralFont).family()
+        )
         self.all_system_fonts = None
+        self._sorted_fonts = None
         self._load_font_prefs()
 
     def _load_font_prefs(self):
@@ -69,7 +65,7 @@ class TypesetterPanel(QWidget):
             self.favorite_fonts = set(data.get("favorites", []))
             self.font_aliases = dict(data.get("aliases", {}))
             self.fav_only_pref = bool(data.get("fav_only", False))
-            self.last_selected_font = str(data.get("last_font", "Arial"))
+            self.last_selected_font = str(data.get("last_font", self.last_selected_font))
         except Exception as exc:
             logger.error(f"Failed to load font presets: {exc}")
 
@@ -294,6 +290,7 @@ class TypesetterPanel(QWidget):
         self.btn_new_text = QPushButton(tr("main.new_text"))
         self.btn_new_text.clicked.connect(self.create_new_text)
         self.btn_remove_pending = QPushButton(tr("main.remove_from_queue"))
+        self.btn_remove_pending.setToolTip(tr("main.remove_from_queue_tooltip"))
         self.btn_remove_pending.clicked.connect(self.remove_selected_pending_text)
         queue_actions_row.addWidget(self.btn_new_text, 1)
         queue_actions_row.addWidget(self.btn_remove_pending, 1)
@@ -301,8 +298,10 @@ class TypesetterPanel(QWidget):
 
         actions_row = QHBoxLayout()
         self.btn_del_text = QPushButton(tr("main.delete_selected"))
+        self.btn_del_text.setToolTip(tr("main.delete_selected_tooltip"))
         self.btn_del_text.clicked.connect(self.canvas.delete_selected_texts)
         self.btn_clear_texts = QPushButton(tr("main.clear_all"))
+        self.btn_clear_texts.setToolTip(tr("main.clear_all_tooltip"))
         self.btn_clear_texts.clicked.connect(self.on_clear_all_page_texts)
         actions_row.addWidget(self.btn_del_text, 1)
         actions_row.addWidget(self.btn_clear_texts, 1)
@@ -321,16 +320,17 @@ class TypesetterPanel(QWidget):
 
         self.font_combo.blockSignals(True)
         self.font_combo.clear()
-        sorted_fonts = sorted(
-            self.all_system_fonts,
-            key=lambda family: (
-                0 if family in self.favorite_fonts else 1,
-                self.font_aliases.get(family, family).lower(),
-            ),
-        )
+        if self._sorted_fonts is None:
+            self._sorted_fonts = sorted(
+                self.all_system_fonts,
+                key=lambda family: (
+                    0 if family in self.favorite_fonts else 1,
+                    self.font_aliases.get(family, family).casefold(),
+                ),
+            )
 
         selected_index = 0
-        for family in sorted_fonts:
+        for family in self._sorted_fonts:
             is_favorite = family in self.favorite_fonts
             if favorites_only and not is_favorite:
                 continue
@@ -392,6 +392,7 @@ class TypesetterPanel(QWidget):
             self.favorite_fonts.remove(family)
         else:
             self.favorite_fonts.add(family)
+        self._sorted_fonts = None
         self._save_font_prefs()
         self.populate_font_combo()
 
@@ -414,6 +415,7 @@ class TypesetterPanel(QWidget):
                 self.font_aliases[family] = clean_alias
             elif family in self.font_aliases:
                 del self.font_aliases[family]
+            self._sorted_fonts = None
             self._save_font_prefs()
             self.populate_font_combo()
 
@@ -472,7 +474,15 @@ class TypesetterPanel(QWidget):
         if translator is not None:
             translator.refresh_active_page_preview()
 
-    def spawn_pending_text_by_index(self, pending_index: int):
+    def selected_pending_text_index(self):
+        """Return the queue index selected in the page text list, if any."""
+        list_item = self.text_layer_list.currentItem()
+        data = list_item.data(Qt.UserRole) if list_item is not None else None
+        if isinstance(data, tuple) and len(data) == 2 and data[0] == "PENDING":
+            return int(data[1])
+        return None
+
+    def spawn_pending_text_by_index(self, pending_index: int, scene_pos=None):
         """Place a queued dialogue line on the canvas and remove it from the queue."""
         if self.canvas.cv_img is None or self.canvas.is_locked:
             return
@@ -482,11 +492,14 @@ class TypesetterPanel(QWidget):
                 self.mw.pending_page_texts[self.mw.current_img_path] = list(self.canvas.pending_texts)
             if self.canvas.current_tool == "NONE":
                 self.mw.set_tool("TEXT", switch_category=False)
-            center = self.canvas.mapToScene(self.canvas.viewport().rect().center())
-            item = self.canvas.add_text_item(center, initial_text=text, enter_edit=False)
+            if scene_pos is None:
+                scene_pos = self.canvas.mapToScene(self.canvas.viewport().rect().center())
+            item = self.canvas.add_text_item(scene_pos, initial_text=text, enter_edit=False)
             item.from_script_queue = True
             self.mw.mark_current_modified()
             self.refresh_page_text_list()
+            return True
+        return False
 
     def on_text_layer_item_clicked(self, list_item):
         """Select a placed text layer or a pending dialogue line in the list."""

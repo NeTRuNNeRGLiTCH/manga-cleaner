@@ -1,8 +1,8 @@
 import os
-import cv2
 import tempfile
 import numpy as np
 from src.utils.logger import logger
+from src.utils.image_io import write_rgb_image
 
 #/////////////////////////////////#
 #     PHOTOSHOP COM INTEROP       #
@@ -59,16 +59,8 @@ class PhotoshopBridge:
             orig_file = os.path.abspath(os.path.join(temp_path, "mc_transfer_orig.png"))
             clean_file = os.path.abspath(os.path.join(temp_path, "mc_transfer_clean.png"))
             
-            # Save temporary transfer images
-            if len(original_rgb.shape) == 3 and original_rgb.shape[2] == 4:
-                cv2.imwrite(orig_file, cv2.cvtColor(original_rgb, cv2.COLOR_RGBA2BGRA))
-            else:
-                cv2.imwrite(orig_file, cv2.cvtColor(original_rgb, cv2.COLOR_RGB2BGR))
-
-            if len(cleaned_rgb.shape) == 3 and cleaned_rgb.shape[2] == 4:
-                cv2.imwrite(clean_file, cv2.cvtColor(cleaned_rgb, cv2.COLOR_RGBA2BGRA))
-            else:
-                cv2.imwrite(clean_file, cv2.cvtColor(cleaned_rgb, cv2.COLOR_RGB2BGR))
+            write_rgb_image(orig_file, original_rgb)
+            write_rgb_image(clean_file, cleaned_rgb)
 
             # Open Original Document
             orig_doc = ps.Open(orig_file)
@@ -111,8 +103,10 @@ class PhotoshopBridge:
                 except Exception:
                     pass
                 
-                clean_name = os.path.splitext(os.path.basename(orig_path))[0] + "_cleaned.jpg"
+                clean_name = os.path.splitext(os.path.basename(orig_path))[0] + "_cleaned.png"
                 clean_path = os.path.abspath(os.path.join(clean_dir, clean_name))
+                if not os.path.isfile(clean_path):
+                    raise FileNotFoundError(clean_path)
                 
                 if os.path.exists(clean_path):
                     clean_doc = ps.Open(clean_path)

@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       version_tag:
-        description: 'Release Tag (e.g. v3.4.3)'
+        description: 'Release Tag (e.g. v3.4.4)'
         required: false
-        default: 'v3.4.3'
+        default: 'v3.4.4'
 
 permissions:
   contents: write
@@ -66,7 +66,7 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
           else
-            echo "VERSION=${{ github.event.inputs.version_tag || 'v3.4.3' }}" >> $GITHUB_ENV
+            echo "VERSION=${{ github.event.inputs.version_tag || 'v3.4.4' }}" >> $GITHUB_ENV
           fi
 
       # --- Linux System Dependencies ---
@@ -120,26 +120,42 @@ jobs:
         run: |
           python - <<'PY'
           import importlib.util
+          from importlib.metadata import PackageNotFoundError, version
           import sys
 
           required_packages = {
-              "nvidia-cublas": ("nvidia.cublas", "nvidia_cublas"),
-              "nvidia-cuda-nvrtc": ("nvidia.cuda_nvrtc", "nvidia_cuda_nvrtc"),
-              "nvidia-cuda-runtime": ("nvidia.cuda_runtime", "nvidia_cuda_runtime"),
-              "nvidia-cudnn": ("nvidia.cudnn", "nvidia_cudnn"),
-              "nvidia-cufft": ("nvidia.cufft", "nvidia_cufft"),
-              "nvidia-nvjitlink": ("nvidia.nvjitlink", "nvidia_nvjitlink"),
+              "nvidia-cublas-cu12": ("nvidia.cublas", "nvidia_cublas"),
+              "nvidia-cuda-nvrtc-cu12": ("nvidia.cuda_nvrtc", "nvidia_cuda_nvrtc"),
+              "nvidia-cuda-runtime-cu12": ("nvidia.cuda_runtime", "nvidia_cuda_runtime"),
+              "nvidia-cudnn-cu12": ("nvidia.cudnn", "nvidia_cudnn"),
+              "nvidia-cufft-cu12": ("nvidia.cufft", "nvidia_cufft"),
+              "nvidia-nvjitlink-cu12": ("nvidia.nvjitlink", "nvidia_nvjitlink"),
+              "nvidia-curand-cu12": ("nvidia.curand", "nvidia_curand"),
           }
           missing = []
-          for dependency_name, module_candidates in required_packages.items():
+          for distribution_name, module_candidates in required_packages.items():
+              try:
+                  installed_version = version(distribution_name)
+              except PackageNotFoundError:
+                  missing.append(f"{distribution_name} (distribution not installed)")
+                  continue
               if not any(importlib.util.find_spec(pkg) is not None for pkg in module_candidates):
-                  missing.append(f"{dependency_name} ({', '.join(module_candidates)})")
+                  missing.append(
+                      f"{distribution_name}=={installed_version} "
+                      f"(module not found: {', '.join(module_candidates)})"
+                  )
+          try:
+              ort_version = version("onnxruntime-gpu")
+              if ort_version != "1.24.1":
+                  missing.append(f"onnxruntime-gpu==1.24.1 required, found {ort_version}")
+          except PackageNotFoundError:
+              missing.append("onnxruntime-gpu==1.24.1 (distribution not installed)")
           if missing:
-              print("Missing required Linux GPU Python packages:")
+              print("Linux GPU dependencies do not match the pinned CUDA 12 build:")
               for pkg in missing:
                   print(f" - {pkg}")
               sys.exit(1)
-          print("All required Linux GPU NVIDIA packages verified.")
+          print("ONNX Runtime 1.24.1 and required CUDA 12 NVIDIA packages verified.")
           PY
 
       - name: Install PyInstaller
@@ -199,7 +215,7 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
           else
-            echo "VERSION=${{ github.event.inputs.version_tag || 'v3.4.3' }}" >> $GITHUB_ENV
+            echo "VERSION=${{ github.event.inputs.version_tag || 'v3.4.4' }}" >> $GITHUB_ENV
           fi
 
       - name: Download All Build Artifacts

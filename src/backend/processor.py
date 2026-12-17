@@ -51,65 +51,68 @@ class ImageProcessor:
         if not engine: return cv_img, []
 
         h, w = cv_img.shape[:2]
-        output = cv_img.copy().astype(np.float32)
+        output = cv_img.copy()
         history = []
 
+        if max_tile_size <= 0:
+            raise ValueError("Tile size must be positive.")
+        mask_img = (mask_img > 127).astype(np.uint8) * 255
         _, labels, stats, _ = cv2.connectedComponentsWithStats(mask_img, connectivity=8)
-        blobs = [stats[i] for i in range(1, len(stats)) if stats[i, 4] > 5]
+        blobs = [(i, stats[i]) for i in range(1, len(stats)) if stats[i, 4] > 5]
         
         total = len(blobs)
         processed_mask = np.zeros_like(mask_img)
         
-        for idx, blob in enumerate(sorted(blobs, key=lambda x: x[4], reverse=True)):
+        for idx, (label, blob) in enumerate(sorted(blobs, key=lambda item: item[1][4], reverse=True)):
             bx, by, bw, bh, _ = blob
-            if np.all(processed_mask[by:by+bh, bx:bx+bw] == 255): continue
+            # Partition large components into tile-sized regions without repeatedly
+            # scanning the entire component after each inference.
+            for top in range(int(by), int(by + bh), max_tile_size):
+                bottom = min(int(by + bh), top + max_tile_size)
+                for left in range(int(bx), int(bx + bw), max_tile_size):
+                    right = min(int(bx + bw), left + max_tile_size)
+                    remaining = (labels[top:bottom, left:right] == label) & (processed_mask[top:bottom, left:right] == 0)
+                    if not np.any(remaining):
+                        continue
+                    cx, cy = (left + right) // 2, (top + bottom) // 2
+                    x1 = max(0, cx - max_tile_size // 2)
+                    y1 = max(0, cy - max_tile_size // 2)
+                    x2 = min(w, x1 + max_tile_size)
+                    y2 = min(h, y1 + max_tile_size)
+                    x1 = max(0, x2 - max_tile_size)
+                    y1 = max(0, y2 - max_tile_size)
+                    tile_img = output[y1:y2, x1:x2].copy()
+                    tile_mask = mask_img[y1:y2, x1:x2]
+                    apply_mask = (tile_mask > 127) & (processed_mask[y1:y2, x1:x2] == 0)
+                    res = ImageProcessor._clean_tile(engine, tile_img, tile_mask)
+                    history.append((x1, y1, output[y1:y2, x1:x2].copy()))
+                    tile_output = output[y1:y2, x1:x2]
+                    tile_output[:, :, :3][apply_mask] = res[apply_mask]
+                    if tile_output.shape[2] == 4:
+                        tile_output[:, :, 3][apply_mask] = 255
+                    processed_mask[y1:y2, x1:x2][apply_mask] = 255
+            if progress_callback:
+                progress_callback(int((idx + 1) / total * 100))
 
-            cx, cy = bx + bw//2, by + bh//2
-            x1 = max(0, cx - max_tile_size//2)
-            y1 = max(0, cy - max_tile_size//2)
-            x2 = min(w, x1 + max_tile_size)
-            y2 = min(h, y1 + max_tile_size)
-            x1 = max(0, x2 - max_tile_size)
-            y1 = max(0, y2 - max_tile_size)
+        return output, history
 
-            tile_img = cv_img[y1:y2, x1:x2]
-            tile_mask = mask_img[y1:y2, x1:x2]
-            th, tw = tile_img.shape[:2]
+    @staticmethod
+    def _clean_tile(engine, tile_img, tile_mask):
+        """Run inference on one padded tile and return its RGB pixels."""
+        th, tw = tile_img.shape[:2]
 
-            # Strip Alpha for AI inference to prevent ONNX crash
-            if len(tile_img.shape) == 3 and tile_img.shape[2] == 4:
-                tile_img_rgb = tile_img[:, :, :3]
-            else:
-                tile_img_rgb = tile_img
+        tile_img_rgb = tile_img[:, :, :3]
 
-            #/////////////////////////////////#
-            #     SNAP-TO-8 PADDING LOGIC     #
-            #/////////////////////////////////#
-            ph, pw = ((th + 7) // 8 * 8), ((tw + 7) // 8 * 8)
-            pad_h, pad_w = ph - th, pw - tw
-            
-            inp_img = cv2.copyMakeBorder(tile_img_rgb, 0, pad_h, 0, pad_w, cv2.BORDER_REFLECT)
-            inp_img = inp_img.astype(np.float32) / 255.0
-            inp_img = np.transpose(inp_img, (2, 0, 1))[np.newaxis, :]
-            
-            inp_mask = cv2.copyMakeBorder(tile_mask, 0, pad_h, 0, pad_w, cv2.BORDER_REFLECT)
-            inp_mask = (inp_mask > 127).astype(np.float32)[np.newaxis, np.newaxis, :]
+        ph, pw = ((th + 7) // 8 * 8), ((tw + 7) // 8 * 8)
+        pad_h, pad_w = ph - th, pw - tw
 
-            res = engine.run({'image': inp_img, 'mask': inp_mask})[0][0]
-            res = np.clip(np.transpose(res, (1, 2, 0)) * 255, 0, 255).astype(np.uint8)
-            res = res[0:th, 0:tw]
+        inp_img = cv2.copyMakeBorder(tile_img_rgb, 0, pad_h, 0, pad_w, cv2.BORDER_REFLECT)
+        inp_img = inp_img.astype(np.float32) / 255.0
+        inp_img = np.transpose(inp_img, (2, 0, 1))[np.newaxis, :]
 
-            history.append((x1, y1, output[y1:y2, x1:x2].copy().astype(np.uint8)))
+        inp_mask = cv2.copyMakeBorder(tile_mask, 0, pad_h, 0, pad_w, cv2.BORDER_REFLECT)
+        inp_mask = (inp_mask > 127).astype(np.float32)[np.newaxis, np.newaxis, :]
 
-            # Apply generated pixels and restore Alpha opacity (set alpha = 255)
-            if len(output.shape) == 3 and output.shape[2] == 4:
-                output[y1:y2, x1:x2, :3] = res.astype(np.float32)
-                output[y1:y2, x1:x2, 3] = 255
-            else:
-                output[y1:y2, x1:x2] = res.astype(np.float32)
-
-            processed_mask[y1:y2, x1:x2] = 255
-
-            if progress_callback: progress_callback(int((idx/total)*100))
-
-        return output.astype(np.uint8), history
+        result = engine.run({'image': inp_img, 'mask': inp_mask})[0][0]
+        result = np.clip(np.transpose(result, (1, 2, 0)) * 255, 0, 255).astype(np.uint8)
+        return result[:th, :tw]

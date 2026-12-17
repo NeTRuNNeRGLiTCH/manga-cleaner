@@ -1,5 +1,4 @@
 import os
-import cv2
 import tempfile
 import webbrowser
 import json
@@ -8,7 +7,9 @@ import http.server
 import socketserver
 import urllib.parse
 import shutil
+import atexit
 from src.utils.logger import logger
+from src.utils.image_io import read_rgb_image, write_rgb_image
 
 #/////////////////////////////////#
 #     PHOTOPEA WEB API BRIDGE     #
@@ -17,7 +18,7 @@ from src.utils.logger import logger
 class PhotopeaBridge:
     _httpd = None
     _port = 0
-    _session_dir = os.path.join(tempfile.gettempdir(), "mc_photopea_session")
+    _session_dir = None
 
     @staticmethod
     def _safe_open_browser(url):
@@ -25,7 +26,7 @@ class PhotopeaBridge:
         Safely opens the system browser by temporarily removing PyInstaller's 
         poisoned LD_LIBRARY_PATH so the host's /bin/sh doesn't crash.
         """
-        env_copy = os.environ.copy()
+        original_path = os.environ.get('LD_LIBRARY_PATH')
         
         # Restore original path if PyInstaller backed it up, otherwise just delete it
         if 'LD_LIBRARY_PATH_ORIG' in os.environ:
@@ -34,11 +35,14 @@ class PhotopeaBridge:
             del os.environ['LD_LIBRARY_PATH']
             
         try:
-            webbrowser.open(url)
+            if not webbrowser.open(url):
+                raise OSError("Could not open the default browser.")
         finally:
             # Restore the poisoned PyInstaller environment so the rest of the app doesn't crash
-            os.environ.clear()
-            os.environ.update(env_copy)
+            if original_path is None:
+                os.environ.pop('LD_LIBRARY_PATH', None)
+            else:
+                os.environ['LD_LIBRARY_PATH'] = original_path
 
     @staticmethod
     def _start_server():
@@ -47,8 +51,8 @@ class PhotopeaBridge:
             return
 
         # Create a dedicated directory to serve images with their real filenames
-        if not os.path.exists(PhotopeaBridge._session_dir):
-            os.makedirs(PhotopeaBridge._session_dir)
+        PhotopeaBridge._session_dir = tempfile.mkdtemp(prefix="mc_photopea_")
+        atexit.register(PhotopeaBridge._close_server)
 
         class CORSImageHandler(http.server.SimpleHTTPRequestHandler):
             def __init__(self, *args, **kwargs):
@@ -67,6 +71,17 @@ class PhotopeaBridge:
         
         threading.Thread(target=PhotopeaBridge._httpd.serve_forever, daemon=True).start()
         logger.info(f"[+] Local Image Server started for Photopea on port {PhotopeaBridge._port}")
+
+    @staticmethod
+    def _close_server():
+        """Release only the temporary directory created for this session."""
+        if PhotopeaBridge._httpd is not None:
+            PhotopeaBridge._httpd.shutdown()
+            PhotopeaBridge._httpd.server_close()
+            PhotopeaBridge._httpd = None
+        if PhotopeaBridge._session_dir:
+            shutil.rmtree(PhotopeaBridge._session_dir, ignore_errors=True)
+            PhotopeaBridge._session_dir = None
 
     @staticmethod
     def _clear_session():
@@ -123,9 +138,6 @@ class PhotopeaBridge:
             PhotopeaBridge._start_server()
             PhotopeaBridge._clear_session()
 
-            orig_bgr = cv2.cvtColor(original_rgb, cv2.COLOR_RGBA2BGRA if original_rgb.shape[2] == 4 else cv2.COLOR_RGB2BGR)
-            clean_bgr = cv2.cvtColor(cleaned_rgb, cv2.COLOR_RGBA2BGRA if cleaned_rgb.shape[2] == 4 else cv2.COLOR_RGB2BGR)
-            
             # Extract the real filename so Photopea tabs are labeled correctly
             if img_path:
                 base_name = os.path.basename(img_path)
@@ -136,8 +148,8 @@ class PhotopeaBridge:
                 orig_name = "Image.png"
                 clean_name = "Image_cleaned.png"
 
-            cv2.imwrite(os.path.join(PhotopeaBridge._session_dir, orig_name), orig_bgr)
-            cv2.imwrite(os.path.join(PhotopeaBridge._session_dir, clean_name), clean_bgr)
+            write_rgb_image(os.path.join(PhotopeaBridge._session_dir, orig_name), original_rgb)
+            write_rgb_image(os.path.join(PhotopeaBridge._session_dir, clean_name), cleaned_rgb)
 
             v_orig = urllib.parse.quote(orig_name)
             v_clean = urllib.parse.quote(clean_name)
@@ -172,14 +184,19 @@ class PhotopeaBridge:
             logger.info(f"[+] Initializing Photopea Batch for {len(orig_paths)} pages...")
 
             for orig_path in orig_paths:
-                orig_name = os.path.basename(orig_path)
-                clean_name = os.path.splitext(orig_name)[0] + "_cleaned.png"
+                stem = os.path.splitext(os.path.basename(orig_path))[0]
+                orig_name = stem + ".png"
+                clean_name = stem + "_cleaned.png"
                 clean_path = os.path.join(clean_dir, clean_name)
 
-                if not os.path.exists(clean_path): continue
+                if not os.path.isfile(clean_path):
+                    raise FileNotFoundError(clean_path)
 
                 # Copy files using their REAL names to the session directory
-                shutil.copy(orig_path, os.path.join(PhotopeaBridge._session_dir, orig_name))
+                original = read_rgb_image(orig_path)
+                if original is None:
+                    raise OSError(f"Could not read image: {orig_path}")
+                write_rgb_image(os.path.join(PhotopeaBridge._session_dir, orig_name), original)
                 shutil.copy(clean_path, os.path.join(PhotopeaBridge._session_dir, clean_name))
 
                 # URL-encode the filenames in case they have spaces

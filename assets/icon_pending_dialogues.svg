@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-labelledby="title">
+  <title id="title">Pending dialogues warning — proposal A</title>
+  <circle cx="50" cy="50" r="47" fill="#1e1e1e" stroke="#08090b" stroke-width="3"/>
+  <path d="M50 17 87 81H13L50 17Z" fill="#ffd43b" stroke="#141519" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M50 37v23" fill="none" stroke="#202126" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="50" cy="71" r="4.5" fill="#202126"/>
+</svg>
