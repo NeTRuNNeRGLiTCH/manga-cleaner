@@ -70,7 +70,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)third_party\tensorrt_rtx\include;$(CUDA_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)third_party\tensorrt_rtx\include;$(ProjectDir)third_party\openvino\include;$(CUDA_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -83,7 +83,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)third_party\tensorrt_rtx\include;$(CUDA_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)third_party\tensorrt_rtx\include;$(ProjectDir)third_party\openvino\include;$(CUDA_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -147,7 +147,8 @@
     <ClCompile Include="src\storage\config_mgr.cpp" />
     <ClCompile Include="src\storage\psd_exporter.cpp" />
     <ClCompile Include="src\storage\workspace.cpp" />
-    <!-- TensorRT-RTX Engine -->
+    <!-- TensorRT-RTX & OpenVINO Engines -->
+    <ClCompile Include="src\engine\openvino_runtime.cpp" />
     <ClCompile Include="src\engine\trt_rtx_runtime.cpp" />
     <ClCompile Include="src\engine\trt_rtx_backend.cpp" />
     <ClCompile Include="src\engine\models\rfdetr_runner.cpp" />
@@ -232,6 +233,7 @@
     <ClInclude Include="src\core\state\session_data.h" />
     <ClInclude Include="src\core\translation\google_translator.h" />
     <ClInclude Include="src\diagnostics\logger.h" />
+    <ClInclude Include="src\engine\openvino_runtime.h" />
     <ClInclude Include="src\engine\trt_rtx_runtime.h" />
     <ClInclude Include="src\engine\trt_rtx_backend.h" />
     <ClInclude Include="src\engine\models\rfdetr_runner.h" />

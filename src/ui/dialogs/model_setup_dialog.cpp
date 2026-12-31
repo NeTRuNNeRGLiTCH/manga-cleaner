@@ -28,6 +28,10 @@ bool is_known_sm_folder(const QString& f) {
         || f == QLatin1String("sm120_blackwell");
 }
 
+bool is_openvino_folder(const QString& f) {
+    return f.compare(QLatin1String("openvino"), Qt::CaseInsensitive) == 0;
+}
+
 QString extract_sm_from_text(const QString& text) {
     static const QStringList kKnown = {
         QStringLiteral("sm120_blackwell"),
@@ -84,9 +88,56 @@ QStringList search_base_dirs() {
     return bases;
 }
 
+QString resolve_assets_openvino_dir() {
+    const QStringList bases = search_base_dirs();
+    static const QStringList kRelCandidates = {
+        QStringLiteral("assets/models_openvino"),
+        QStringLiteral("assets/openvino")
+    };
+
+    // 1. Prefer an existing directory containing manifest.json or *.xml files
+    QString existing_empty_models_ov;
+    QString existing_empty_ov;
+    for (const QString& base : bases) {
+        for (const QString& rel : kRelCandidates) {
+            const QDir cand(QDir(base).filePath(rel));
+            if (!cand.exists()) continue;
+            if (QFileInfo::exists(cand.filePath(QStringLiteral("manifest.json")))
+                || !cand.entryList({ QStringLiteral("*.xml") }, QDir::Files).isEmpty()) {
+                return QDir::cleanPath(cand.absolutePath());
+            }
+            if (rel == QLatin1String("assets/models_openvino") && existing_empty_models_ov.isEmpty()) {
+                existing_empty_models_ov = QDir::cleanPath(cand.absolutePath());
+            }
+            else if (rel == QLatin1String("assets/openvino") && existing_empty_ov.isEmpty()) {
+                existing_empty_ov = QDir::cleanPath(cand.absolutePath());
+            }
+        }
+    }
+    if (!existing_empty_models_ov.isEmpty()) return existing_empty_models_ov;
+    if (!existing_empty_ov.isEmpty()) return existing_empty_ov;
+
+    // 2. Otherwise default to assets/openvino inside an existing assets/ root directory
+    for (const QString& base : bases) {
+        const QDir assets_dir(QDir(base).filePath(QStringLiteral("assets")));
+        if (assets_dir.exists()) {
+            return QDir::cleanPath(assets_dir.filePath(QStringLiteral("openvino")));
+        }
+    }
+
+    // 3. Fallback under application directory
+    const QString root = QCoreApplication::applicationDirPath().isEmpty()
+        ? QDir::currentPath()
+        : QCoreApplication::applicationDirPath();
+    return QDir::cleanPath(QDir(root).filePath(QStringLiteral("assets/openvino")));
+}
+
 QString resolve_assets_sm_dir(const QString& sm_folder) {
     if (sm_folder.isEmpty()) {
         return {};
+    }
+    if (is_openvino_folder(sm_folder)) {
+        return resolve_assets_openvino_dir();
     }
     const QString folder = sm_folder;
     const QString rel = QStringLiteral("assets/") + folder;
@@ -118,6 +169,117 @@ QString resolve_assets_sm_dir(const QString& sm_folder) {
         ? QDir::currentPath()
         : QCoreApplication::applicationDirPath();
     return QDir::cleanPath(QDir(root).filePath(rel));
+}
+
+QString folder_display_hint(const DetectedGpuArch& arch) {
+    if (arch.models_dir.isEmpty()) {
+        return arch.sm_folder.isEmpty()
+            ? QStringLiteral("N/A (Switch to NVIDIA or OpenVINO in Settings)")
+            : QString("assets/%1/").arg(arch.sm_folder);
+    }
+    const QString leaf = QFileInfo(arch.models_dir).fileName();
+    if (!leaf.isEmpty()) {
+        return QString("assets/%1/").arg(leaf);
+    }
+    return QDir::toNativeSeparators(arch.models_dir);
+}
+
+QString pack_meta_text(int pack_id, bool is_openvino) {
+    const QString dot = QString(QChar(0x00B7));
+    if (is_openvino) {
+        switch (std::clamp(pack_id, 1, 3)) {
+        case 1: return QString("4 models  %1  696 MiB").arg(dot);
+        case 2: return QString("8 models  %1  1,025 MiB (~1.00 GiB)").arg(dot);
+        default: return QString("10 models  %1  1,547 MiB (~1.51 GiB)").arg(dot);
+        }
+    }
+    switch (std::clamp(pack_id, 1, 3)) {
+    case 1: return QString("4 models  %1  720 MiB").arg(dot);
+    case 2: return QString("8 models  %1  1,091 MiB (~1.07 GiB)").arg(dot);
+    default: return QString("10 models  %1  1,735 MiB (~1.69 GiB)").arg(dot);
+    }
+}
+
+void populate_openvino_arch(DetectedGpuArch& out, const AppSettings& cfg, const BackendStatus* st_ptr) {
+    out.is_openvino = true;
+    out.supported_nvidia = false;
+    out.sm_folder = QStringLiteral("openvino");
+    out.compute_cap = QStringLiteral("OpenVINO");
+
+    const QString dot = QString(QChar(0x00B7));
+    const auto all_devices = system_scanner::get_all_devices();
+
+    const ComputeDevice* intel_dgpu = nullptr;
+    const ComputeDevice* intel_igpu = nullptr;
+    for (const ComputeDevice& dev : all_devices) {
+        if (dev.vendor != Vendor::Intel) continue;
+        if (dev.type == DeviceType::DiscreteGPU && !intel_dgpu) {
+            intel_dgpu = &dev;
+        }
+        else if (dev.type == DeviceType::IntegratedGPU && !intel_igpu) {
+            intel_igpu = &dev;
+        }
+    }
+    const ComputeDevice* preferred_intel = (cfg.gpu_vendor == 2 && cfg.intel_device == 1)
+        ? (intel_igpu ? intel_igpu : intel_dgpu)
+        : (intel_dgpu ? intel_dgpu : intel_igpu);
+
+    const QString backend_dev = (st_ptr && st_ptr->is_openvino)
+        ? st_ptr->active_device_name.trimmed()
+        : QString();
+
+    if (!backend_dev.isEmpty()) {
+        out.gpu_name = backend_dev;
+        if (backend_dev.contains(QLatin1String("CPU"), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("Core("), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("Ryzen"), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("Xeon"), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("Processor"), Qt::CaseInsensitive)) {
+            out.arch_label = QString("OpenVINO %1 CPU").arg(dot);
+            out.vram_text = QStringLiteral("System RAM");
+        }
+        else if (backend_dev.contains(QLatin1String("GPU"), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("Graphics"), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("Arc"), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("Iris"), Qt::CaseInsensitive)
+            || backend_dev.contains(QLatin1String("UHD"), Qt::CaseInsensitive)) {
+            out.arch_label = QString("OpenVINO %1 Intel GPU").arg(dot);
+            if (intel_dgpu && backend_dev.contains(QLatin1String("Arc"), Qt::CaseInsensitive)) {
+                out.vram_text = intel_dgpu->get_vram_string();
+            }
+            else {
+                out.vram_text = QStringLiteral("Shared Memory");
+            }
+        }
+        else {
+            out.arch_label = QStringLiteral("OpenVINO (Intel GPU / CPU)");
+            out.vram_text = QStringLiteral("Shared Memory");
+        }
+    }
+    else if (cfg.gpu_vendor == 2 && cfg.intel_device == 2) {
+        out.gpu_name = system_scanner::get_cpu_name();
+        out.vram_text = QStringLiteral("System RAM");
+        out.arch_label = QString("OpenVINO %1 CPU").arg(dot);
+    }
+    else if (preferred_intel) {
+        out.gpu_name = preferred_intel->name;
+        out.vram_text = (preferred_intel->type == DeviceType::DiscreteGPU)
+            ? preferred_intel->get_vram_string()
+            : QStringLiteral("Shared Memory");
+        out.arch_label = QString("OpenVINO %1 Intel GPU").arg(dot);
+    }
+    else {
+        out.gpu_name = system_scanner::get_cpu_name();
+        out.vram_text = QStringLiteral("System RAM");
+        out.arch_label = QStringLiteral("OpenVINO (Intel GPU / CPU)");
+    }
+
+    if (st_ptr && st_ptr->is_openvino && !st_ptr->models_dir.trimmed().isEmpty()) {
+        out.models_dir = QDir::cleanPath(st_ptr->models_dir.trimmed());
+    }
+    else {
+        out.models_dir = resolve_assets_openvino_dir();
+    }
 }
 
 QString probe_any_existing_sm_folder() {
@@ -166,6 +328,29 @@ const QVector<ModelCatalogEntry>& model_setup_dialog::model_catalog() {
     return kCatalog;
 }
 
+const QVector<ModelCatalogEntry>& model_setup_dialog::openvino_model_catalog() {
+    static const QVector<ModelCatalogEntry> kOpenVinoCatalog = {
+        { "rfdetr",              "Detector",                 "rfdetr_bubble_14cls_fp16.xml",  59.61, 2 },
+        { "hisam",               "Mask Generator",           "hisam_fp16.xml",               200.50, 2 },
+        { "patchwiper_wln",      "Watermark Detector",       "patchwiper_wln.xml",            32.71, 2 },
+        { "patchwiper_rgn",      "Watermark Remover",        "patchwiper_rgn.xml",            35.96, 2 },
+        { "lama",                "Fast Cleaner",             "lama_fp16.xml",                102.75, 1 },
+        { "moebius_vae_encoder", "Heavy Cleaner (Encoder)",  "vae_encoder.xml",               65.36, 1 },
+        { "moebius_unet",        "Heavy Cleaner (Denoiser)", "moebius_unet.xml",             433.42, 1 },
+        { "moebius_vae_decoder", "Heavy Cleaner (Decoder)",  "vae_decoder.xml",               94.65, 1 },
+        { "ocr_encoder",         "OCR & Style Encoder",      "ocr_encoder.xml",              420.43, 3 },
+        { "ocr_decoder",         "OCR & Style Decoder",      "ocr_decoder.xml",              101.92, 3 }
+    };
+    return kOpenVinoCatalog;
+}
+
+const QVector<ModelCatalogEntry>& model_setup_dialog::catalog_for_folder(const QString& folder) {
+    if (is_openvino_folder(folder)) {
+        return openvino_model_catalog();
+    }
+    return model_catalog();
+}
+
 QString model_setup_dialog::pack_display_name(int pack_id) {
     switch (std::clamp(pack_id, 1, 3)) {
     case 1: return QStringLiteral("Cleaning Set (4 models)");
@@ -175,12 +360,15 @@ QString model_setup_dialog::pack_display_name(int pack_id) {
 }
 
 QString model_setup_dialog::huggingface_repo_url() {
-    return QStringLiteral("https://huggingface.co/NeTRuNNeRGLiTCH/axis-models");
+    return QStringLiteral("https://huggingface.co/manga-cleaner-dev/axis-models");
 }
 
 QString model_setup_dialog::huggingface_download_url(const QString& sm_folder) {
     if (is_known_sm_folder(sm_folder)) {
         return huggingface_repo_url() + QStringLiteral("/tree/main/") + sm_folder;
+    }
+    if (is_openvino_folder(sm_folder)) {
+        return huggingface_repo_url() + QStringLiteral("/tree/main/openvino");
     }
     return huggingface_repo_url();
 }
@@ -188,18 +376,52 @@ QString model_setup_dialog::huggingface_download_url(const QString& sm_folder) {
 DetectedGpuArch model_setup_dialog::detect_gpu_and_models_dir(ai_backend* backend) {
     DetectedGpuArch out;
 
+    const AppSettings cfg = config_mgr::instance().get_settings();
+    BackendStatus st;
+    const BackendStatus* st_ptr = nullptr;
+    if (backend) {
+        st = backend->status();
+        st_ptr = &st;
+    }
+
     const ComputeDevice gpu = system_scanner::get_best_device();
     out.gpu_name = gpu.name.isEmpty() ? QStringLiteral("Unknown Device") : gpu.name;
     out.vram_text = gpu.get_vram_string();
 
-    QString sm;
-    if (backend) {
-        const BackendStatus st = backend->status();
-        sm = extract_sm_from_text(st.summary);
+    // 1. OpenVINO active in live backend OR explicitly selected in settings (gpu_vendor == 2)
+    if ((st_ptr && st_ptr->is_openvino) || cfg.gpu_vendor == 2) {
+        populate_openvino_arch(out, cfg, st_ptr);
+        return out;
     }
-    if (sm.isEmpty()) {
-        const QString saved = config_mgr::instance().get_settings().detected_sm_folder;
-        if (is_known_sm_folder(saved)) sm = saved;
+
+    // 2. AMD selected explicitly (native ROCm/DirectML backend pending)
+    if (cfg.gpu_vendor == 1) {
+        out.supported_nvidia = false;
+        out.is_openvino = false;
+        out.sm_folder.clear();
+        out.models_dir.clear();
+        out.compute_cap = QStringLiteral("AMD (Coming Soon)");
+        out.arch_label = QStringLiteral("AMD (Coming Soon)");
+        return out;
+    }
+
+    // 3. NVIDIA TensorRT-RTX SM detection (gpu_vendor == 0)
+    QString sm;
+    if (st_ptr) {
+        if (is_known_sm_folder(st_ptr->active_model_folder)) {
+            sm = st_ptr->active_model_folder;
+        }
+        else {
+            sm = extract_sm_from_text(st_ptr->summary);
+        }
+        if (!st_ptr->active_device_name.trimmed().isEmpty()) {
+            out.gpu_name = st_ptr->active_device_name.trimmed();
+        }
+    }
+    if (sm.isEmpty() && gpu.vendor == Vendor::NVIDIA) {
+        if (is_known_sm_folder(cfg.detected_sm_folder)) {
+            sm = cfg.detected_sm_folder;
+        }
     }
     if (sm.isEmpty() && gpu.vendor == Vendor::NVIDIA) {
         sm = infer_sm_folder_from_gpu_name(gpu.name);
@@ -230,16 +452,17 @@ DetectedGpuArch model_setup_dialog::detect_gpu_and_models_dir(ai_backend* backen
         out.supported_nvidia = true;
     }
     else {
-        out.supported_nvidia = false;
-        out.compute_cap = (gpu.vendor == Vendor::NVIDIA)
-            ? QStringLiteral("Unsupported SM")
-            : QStringLiteral("CPU / Non-NVIDIA");
-        out.arch_label = (gpu.vendor == Vendor::NVIDIA)
-            ? QStringLiteral("Unsupported NVIDIA GPU")
-            : QStringLiteral("CPU / Non-NVIDIA Fallback");
+        // No supported NVIDIA TensorRT-RTX GPU detected -> automatic OpenVINO fallback
+        populate_openvino_arch(out, cfg, st_ptr);
+        return out;
     }
 
-    out.models_dir = resolve_assets_sm_dir(out.sm_folder);
+    if (st_ptr && !st_ptr->is_openvino && !st_ptr->models_dir.trimmed().isEmpty()) {
+        out.models_dir = QDir::cleanPath(st_ptr->models_dir.trimmed());
+    }
+    else {
+        out.models_dir = resolve_assets_sm_dir(out.sm_folder);
+    }
     return out;
 }
 
@@ -248,9 +471,12 @@ bool model_setup_dialog::is_model_available(
     const DetectedGpuArch& arch,
     const BackendStatus* status_opt)
 {
-    // If a live backend reports an explicit slot for this model ID (which also verifies
-    // companion artifacts like ocr_vocab_16384.json for ocr_decoder), trust it authoritatively.
-    if (status_opt && !status_opt->models.empty()) {
+    const bool status_matches_backend =
+        status_opt && !status_opt->models.empty() && (status_opt->is_openvino == arch.is_openvino);
+
+    // If a live backend reports an explicit slot for this model ID matching the active runtime
+    // (which also verifies companion artifacts like ocr_vocab_16384.json), trust it authoritatively.
+    if (status_matches_backend) {
         for (const ModelSlotInfo& m : status_opt->models) {
             if (m.id.compare(entry.id, Qt::CaseInsensitive) == 0) {
                 return m.available;
@@ -259,19 +485,42 @@ bool model_setup_dialog::is_model_available(
     }
 
     if (!arch.models_dir.isEmpty()) {
-        const QFileInfo fi(QDir(arch.models_dir).filePath(entry.filename));
-        if (fi.exists() && fi.size() > 0) {
+        const QDir dir(arch.models_dir);
+        bool present = false;
+        if (arch.is_openvino) {
+            QString xml_name = entry.filename;
+            QString bin_name = entry.filename;
+            if (bin_name.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive)) {
+                bin_name.replace(bin_name.size() - 4, 4, QStringLiteral(".bin"));
+            }
+            else if (xml_name.endsWith(QLatin1String(".bin"), Qt::CaseInsensitive)) {
+                xml_name.replace(xml_name.size() - 4, 4, QStringLiteral(".xml"));
+            }
+            else {
+                xml_name += QStringLiteral(".xml");
+                bin_name += QStringLiteral(".bin");
+            }
+            const QFileInfo fi_xml(dir.filePath(xml_name));
+            const QFileInfo fi_bin(dir.filePath(bin_name));
+            present = fi_xml.exists() && fi_xml.size() > 0
+                   && fi_bin.exists() && fi_bin.size() > 0;
+        }
+        else {
+            const QFileInfo fi(dir.filePath(entry.filename));
+            present = fi.exists() && fi.size() > 0;
+        }
+
+        if (present) {
             if (entry.id == QLatin1String("ocr_decoder")) {
-                const QDir sm_dir(arch.models_dir);
-                const bool has_vocab = QFileInfo::exists(sm_dir.filePath(QStringLiteral("ocr_vocab_16384.json")))
-                    || QFileInfo::exists(sm_dir.filePath(QStringLiteral("../ocr_vocab_16384.json")));
+                const bool has_vocab = QFileInfo::exists(dir.filePath(QStringLiteral("ocr_vocab_16384.json")))
+                    || QFileInfo::exists(dir.filePath(QStringLiteral("../ocr_vocab_16384.json")));
                 return has_vocab;
             }
             return true;
         }
     }
 
-    if (status_opt) {
+    if (status_matches_backend) {
         for (const ModelSlotInfo& m : status_opt->models) {
             if (!m.available) continue;
             if (!m.filename.isEmpty() && m.filename.compare(entry.filename, Qt::CaseInsensitive) == 0) return true;
@@ -299,7 +548,7 @@ QVector<ModelCatalogEntry> model_setup_dialog::missing_models_for_pack(
     }
 
     QVector<ModelCatalogEntry> missing;
-    for (const ModelCatalogEntry& entry : model_catalog()) {
+    for (const ModelCatalogEntry& entry : catalog_for_folder(arch.sm_folder)) {
         if (entry.min_pack > clamped_pack) continue;
         if (!is_model_available(entry, arch, st_ptr)) {
             missing.push_back(entry);
@@ -311,7 +560,7 @@ QVector<ModelCatalogEntry> model_setup_dialog::missing_models_for_pack(
 bool model_setup_dialog::has_missing_models_for_pack(ai_backend* backend, int pack_id) {
     DetectedGpuArch arch;
     const auto missing = missing_models_for_pack(backend, pack_id, &arch);
-    if (!arch.supported_nvidia) return false;
+    if (!arch.supported_nvidia && !arch.is_openvino) return false;
     return !missing.isEmpty();
 }
 
@@ -362,13 +611,15 @@ QWidget* model_setup_dialog::build_setup_page() {
     hdr->setSpacing(4);
     auto* title = new QLabel("Choose Your AI Model Pack", page);
     title->setObjectName("WizHeading");
-    auto* sub = new QLabel(
-        "Axis Studio uses architecture-specific TensorRT-RTX engines. Pick the pack that matches your workflow.",
+    m_lbl_setup_subtitle = new QLabel(
+        m_arch.is_openvino
+            ? QStringLiteral("Axis Studio uses OpenVINO IR models for Intel GPUs and AVX2 CPUs. Pick the pack that matches your workflow.")
+            : QStringLiteral("Axis Studio uses architecture-specific TensorRT-RTX engines. Pick the pack that matches your workflow."),
         page);
-    sub->setObjectName("WizMuted");
-    sub->setWordWrap(true);
+    m_lbl_setup_subtitle->setObjectName("WizMuted");
+    m_lbl_setup_subtitle->setWordWrap(true);
     hdr->addWidget(title);
-    hdr->addWidget(sub);
+    hdr->addWidget(m_lbl_setup_subtitle);
     lay->addLayout(hdr);
 
     // Hardware & Target Folder Card
@@ -378,15 +629,17 @@ QWidget* model_setup_dialog::build_setup_page() {
     hwl->setContentsMargins(16, 12, 16, 12);
     hwl->setSpacing(8);
 
+    const bool ready_backend = m_arch.supported_nvidia || m_arch.is_openvino;
+
     auto* gpu_row = new QHBoxLayout();
     gpu_row->setSpacing(8);
-    auto* gpu_k = new QLabel("DETECTED GPU", hw_card);
-    gpu_k->setObjectName("WizKicker");
+    m_lbl_hw_kicker = new QLabel(m_arch.is_openvino ? "ACTIVE COMPUTE DEVICE" : "DETECTED GPU", hw_card);
+    m_lbl_hw_kicker->setObjectName("WizKicker");
     m_lbl_arch_pill = new QLabel(m_arch.arch_label, hw_card);
-    m_lbl_arch_pill->setObjectName(m_arch.supported_nvidia ? "WizPillFound" : "WizPillMissing");
+    m_lbl_arch_pill->setObjectName(ready_backend ? "WizPillFound" : "WizPillMissing");
     m_lbl_arch_pill->setAlignment(Qt::AlignCenter);
     m_lbl_arch_pill->setFixedHeight(22);
-    gpu_row->addWidget(gpu_k);
+    gpu_row->addWidget(m_lbl_hw_kicker);
     gpu_row->addStretch(1);
     gpu_row->addWidget(m_lbl_arch_pill);
     hwl->addLayout(gpu_row);
@@ -406,24 +659,23 @@ QWidget* model_setup_dialog::build_setup_page() {
     dir_row->setSpacing(8);
     auto* dir_lbl = new QLabel("Models Folder", hw_card);
     dir_lbl->setObjectName("WizMuted");
-    const QString rel_hint = m_arch.sm_folder.isEmpty()
-        ? m_arch.models_dir
-        : QString("assets/%1/").arg(m_arch.sm_folder);
-    m_lbl_folder_path = new QLabel(rel_hint, hw_card);
+    m_lbl_folder_path = new QLabel(folder_display_hint(m_arch), hw_card);
     m_lbl_folder_path->setObjectName("WizMonoVal");
-    m_lbl_folder_path->setToolTip(QDir::toNativeSeparators(m_arch.models_dir));
+    m_lbl_folder_path->setToolTip(m_arch.models_dir.isEmpty()
+        ? m_lbl_folder_path->text()
+        : QDir::toNativeSeparators(m_arch.models_dir));
     dir_row->addWidget(dir_lbl);
     dir_row->addStretch(1);
     dir_row->addWidget(m_lbl_folder_path);
     hwl->addLayout(dir_row);
 
     m_lbl_fallback_warn = new QLabel(
-        "Supported NVIDIA TensorRT-RTX architectures: SM 7.5 Turing, SM 8.6 Ampere, SM 8.9 Ada, SM 12.0 Blackwell. "
-        "Manual canvas tools and CPU workflows remain fully available.",
+        QString("Native AMD GPU support is coming soon. Switch to Intel / CPU (OpenVINO) in Settings %1 Models for CPU inference, or use manual canvas tools.")
+            .arg(QString(QChar(0x2192))),
         hw_card);
     m_lbl_fallback_warn->setObjectName("WizWarnNote");
     m_lbl_fallback_warn->setWordWrap(true);
-    m_lbl_fallback_warn->setVisible(!m_arch.supported_nvidia);
+    m_lbl_fallback_warn->setVisible(!ready_backend);
     hwl->addWidget(m_lbl_fallback_warn);
 
     lay->addWidget(hw_card);
@@ -436,7 +688,6 @@ QWidget* model_setup_dialog::build_setup_page() {
     struct PackDef {
         int id;
         const char* title;
-        const char* meta;
         const char* summary;
         const char* hint;
     };
@@ -444,22 +695,19 @@ QWidget* model_setup_dialog::build_setup_page() {
         {
             1,
             "Cleaning Set",
-            "4 models  \xC2\xB7  720 MiB",
             "Fast Cleaner + Heavy Cleaner (Encoder, Denoiser, Decoder).",
             "Best if you mask manually and just want fast AI cleaning."
         },
         {
             2,
             "Detecting & Cleaning Set",
-            "8 models  \xC2\xB7  1,091 MiB (~1.07 GiB)",
             "Detector + Mask Generator + Watermark Detector & Remover + Cleaning Set.",
             "Full automatic bubble/text/watermark detection and cleaning."
         },
         {
             3,
             "Full Scanlation Set",
-            "10 models  \xC2\xB7  1,735 MiB (~1.69 GiB)",
-            "Masking, Cleaning & Typesetting (all 10 engines including OCR & auto-styling).",
+            "Masking, Cleaning & Typesetting (all 10 models including OCR & auto-styling).",
             "Complete end-to-end scanlation workflow."
         }
     };
@@ -486,7 +734,7 @@ QWidget* model_setup_dialog::build_setup_page() {
         ttl->setObjectName("WizPackTitle");
         ttl->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
-        auto* meta = new QLabel(QString::fromUtf8(pk.meta), card);
+        auto* meta = new QLabel(pack_meta_text(pk.id, m_arch.is_openvino), card);
         meta->setObjectName("WizMonoMuted");
         meta->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
@@ -517,7 +765,7 @@ QWidget* model_setup_dialog::build_setup_page() {
         cl->addWidget(hint);
 
         m_pack_group->addButton(card, pk.id);
-        m_pack_cards.push_back({ pk.id, card, dot, pill, false });
+        m_pack_cards.push_back({ pk.id, card, dot, meta, pill, false });
         lay->addWidget(card);
     }
 
@@ -700,13 +948,21 @@ void model_setup_dialog::select_pack(int pack_id) {
 }
 
 void model_setup_dialog::open_download_page() {
-    if (m_arch.supported_nvidia && !m_arch.sm_folder.isEmpty() && !m_arch.models_dir.isEmpty()) {
+    if (m_arch.can_download()) {
         AppSettings st = config_mgr::instance().get_settings();
         st.first_run_completed = true;
         st.selected_model_pack = std::clamp(m_selected_pack, 1, 3);
         st.detected_sm_folder = m_arch.sm_folder;
+        bool switched_to_openvino = false;
+        if (m_arch.is_openvino && st.gpu_vendor == 0) {
+            st.gpu_vendor = 2;
+            switched_to_openvino = true;
+        }
         config_mgr::instance().update_settings(st);
         config_mgr::instance().save();
+        if (switched_to_openvino && m_backend) {
+            m_backend->apply_hardware_settings();
+        }
 
         emit pack_confirmed(st.selected_model_pack, m_arch.sm_folder);
         emit download_requested(st.selected_model_pack, m_arch.sm_folder, m_arch.arch_label, m_arch.models_dir);
@@ -729,8 +985,16 @@ void model_setup_dialog::confirm_setup_and_accept() {
     if (!m_arch.sm_folder.isEmpty()) {
         st.detected_sm_folder = m_arch.sm_folder;
     }
+    bool switched_to_openvino = false;
+    if (m_arch.is_openvino && st.gpu_vendor == 0) {
+        st.gpu_vendor = 2;
+        switched_to_openvino = true;
+    }
     config_mgr::instance().update_settings(st);
     config_mgr::instance().save();
+    if (switched_to_openvino && m_backend) {
+        m_backend->apply_hardware_settings();
+    }
     emit pack_confirmed(st.selected_model_pack, st.detected_sm_folder);
     accept();
 }
@@ -743,40 +1007,53 @@ void model_setup_dialog::rescan_models(bool refresh_backend) {
         st_ptr = &st;
     }
     m_arch = detect_gpu_and_models_dir(m_backend);
+    const bool ready_backend = m_arch.supported_nvidia || m_arch.is_openvino;
 
+    if (m_lbl_setup_subtitle) {
+        m_lbl_setup_subtitle->setText(m_arch.is_openvino
+            ? QStringLiteral("Axis Studio uses OpenVINO IR models for Intel GPUs and AVX2 CPUs. Pick the pack that matches your workflow.")
+            : QStringLiteral("Axis Studio uses architecture-specific TensorRT-RTX engines. Pick the pack that matches your workflow."));
+    }
+    if (m_lbl_hw_kicker) {
+        m_lbl_hw_kicker->setText(m_arch.is_openvino
+            ? QStringLiteral("ACTIVE COMPUTE DEVICE")
+            : QStringLiteral("DETECTED GPU"));
+    }
     if (m_lbl_gpu_name) m_lbl_gpu_name->setText(m_arch.gpu_name);
     if (m_lbl_gpu_vram) m_lbl_gpu_vram->setText(m_arch.vram_text);
     if (m_lbl_arch_pill) {
         m_lbl_arch_pill->setText(m_arch.arch_label);
-        m_lbl_arch_pill->setObjectName(m_arch.supported_nvidia ? "WizPillFound" : "WizPillMissing");
+        m_lbl_arch_pill->setObjectName(ready_backend ? "WizPillFound" : "WizPillMissing");
         m_lbl_arch_pill->style()->unpolish(m_lbl_arch_pill);
         m_lbl_arch_pill->style()->polish(m_lbl_arch_pill);
     }
     if (m_lbl_folder_path) {
-        const QString rel_hint = m_arch.sm_folder.isEmpty()
-            ? QStringLiteral("N/A (NVIDIA RTX SM 7.5+ required)")
-            : QString("assets/%1/").arg(m_arch.sm_folder);
+        const QString rel_hint = folder_display_hint(m_arch);
         m_lbl_folder_path->setText(rel_hint);
         m_lbl_folder_path->setToolTip(m_arch.models_dir.isEmpty()
             ? rel_hint
             : QDir::toNativeSeparators(m_arch.models_dir));
     }
-    if (m_lbl_fallback_warn) m_lbl_fallback_warn->setVisible(!m_arch.supported_nvidia);
-    const QString dl_tip = (m_arch.supported_nvidia && !m_arch.sm_folder.isEmpty() && !m_arch.models_dir.isEmpty())
-        ? QString("Download %1 engines automatically in the background from Hugging Face").arg(m_arch.arch_label)
+    if (m_lbl_fallback_warn) m_lbl_fallback_warn->setVisible(!ready_backend);
+    const QString dl_tip = m_arch.can_download()
+        ? QString("Download %1 %2 automatically in the background from Hugging Face")
+              .arg(m_arch.arch_label, m_arch.is_openvino ? QStringLiteral("models") : QStringLiteral("engines"))
         : huggingface_download_url(m_arch.sm_folder);
     if (m_btn_download_setup) m_btn_download_setup->setToolTip(dl_tip);
     if (m_btn_download_missing) m_btn_download_missing->setToolTip(dl_tip);
     if (m_lbl_missing_folder) {
         m_lbl_missing_folder->setText(m_arch.models_dir.isEmpty()
-            ? QStringLiteral("N/A (NVIDIA RTX SM 7.5+ required)")
+            ? QStringLiteral("N/A (Switch to NVIDIA or OpenVINO in Settings)")
             : QDir::toNativeSeparators(m_arch.models_dir));
     }
 
-    const auto& catalog = model_catalog();
+    const auto& catalog = catalog_for_folder(m_arch.sm_folder);
 
-    // Update live pills on all 3 Pack Cards
+    // Update live pills and accurate pack sizes on all 3 Pack Cards
     for (PackCardRef& ref : m_pack_cards) {
+        if (ref.meta_label) {
+            ref.meta_label->setText(pack_meta_text(ref.pack_id, m_arch.is_openvino));
+        }
         int total = 0;
         int found = 0;
         for (const ModelCatalogEntry& e : catalog) {
@@ -819,10 +1096,13 @@ void model_setup_dialog::rescan_models(bool refresh_backend) {
                         .arg(pack_display_name(m_selected_pack), sm_txt));
             }
             else {
+                const QString ext_hint = m_arch.is_openvino
+                    ? QStringLiteral(".xml + .bin")
+                    : QStringLiteral(".trt");
                 m_lbl_missing_sub->setText(
-                    QString("%1 model file(s) required by %2 are missing for %3. Click Download Models to fetch them automatically in the background, or place the .trt files in the folder below and click Rescan.")
+                    QString("%1 model(s) required by %2 are missing for %3. Click Download Models to fetch them automatically in the background, or place the %4 files in the folder below and click Rescan.")
                         .arg(missing.size())
-                        .arg(pack_display_name(m_selected_pack), sm_txt));
+                        .arg(pack_display_name(m_selected_pack), sm_txt, ext_hint));
             }
         }
 
@@ -841,6 +1121,7 @@ void model_setup_dialog::rescan_models(bool refresh_backend) {
             m_missing_list_layout->addWidget(ok_row);
         }
         else {
+            const QString dot = QString(QChar(0x00B7));
             for (int i = 0; i < missing.size(); ++i) {
                 if (i > 0) m_missing_list_layout->addWidget(make_hdiv(m_missing_list_layout->parentWidget()));
                 const ModelCatalogEntry& e = missing[i];
@@ -854,9 +1135,13 @@ void model_setup_dialog::rescan_models(bool refresh_backend) {
                 left->setSpacing(2);
                 auto* role_lbl = new QLabel(e.role, row);
                 role_lbl->setObjectName("WizRowTitle");
+
+                const QString display_files = m_arch.is_openvino
+                    ? QString("%1 + .bin").arg(e.filename)
+                    : e.filename;
                 const QString file_note = (e.id == QLatin1String("ocr_decoder"))
-                    ? QString("%1 + ocr_vocab_16384.json  %2  %3 MiB").arg(e.filename, QString(QChar(0x00B7))).arg(e.size_mib, 0, 'f', 2)
-                    : QString("%1  %2  %3 MiB").arg(e.filename, QString(QChar(0x00B7))).arg(e.size_mib, 0, 'f', 2);
+                    ? QString("%1 + ocr_vocab_16384.json  %2  %3 MiB").arg(display_files, dot).arg(e.size_mib, 0, 'f', 2)
+                    : QString("%1  %2  %3 MiB").arg(display_files, dot).arg(e.size_mib, 0, 'f', 2);
                 auto* file_lbl = new QLabel(file_note, row);
                 file_lbl->setObjectName("WizMonoMuted");
                 left->addWidget(role_lbl);

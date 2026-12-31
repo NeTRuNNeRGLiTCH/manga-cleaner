@@ -416,8 +416,8 @@ cv::Mat normalize_binary_mask_or_zeros(const cv::Mat& mask, const cv::Size& expe
 TrtRtxBackend::TrtRtxBackend(const QString& app_dir)
     : m_app_dir(app_dir)
 {
-    TrtRtxRuntime::instance().init(app_dir);
     m_moebius.set_staged_vram_mode(true);
+    apply_hardware_settings();
     const BackendStatus st = status();
     LOG_INFO(QString("TrtRtxBackend initialized: connected=%1 | %2")
                  .arg(st.connected ? "true" : "false", st.summary));
@@ -425,6 +425,172 @@ TrtRtxBackend::TrtRtxBackend(const QString& app_dir)
 
 TrtRtxBackend::~TrtRtxBackend() {
     free_vram();
+}
+
+void TrtRtxBackend::apply_hardware_settings() {
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    apply_hardware_settings_locked(/*force_init=*/false);
+}
+
+void TrtRtxBackend::set_runtime_override(int gpu_vendor, int intel_device) {
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    m_has_override = true;
+    m_override_vendor = gpu_vendor;
+    m_override_intel_device = intel_device;
+    apply_hardware_settings_locked(/*force_init=*/false);
+}
+
+void TrtRtxBackend::clear_runtime_override() {
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    if (!m_has_override) {
+        return;
+    }
+    m_has_override = false;
+    m_override_vendor = 0;
+    m_override_intel_device = 0;
+    apply_hardware_settings_locked(/*force_init=*/false);
+}
+
+void TrtRtxBackend::apply_hardware_settings_locked(bool force_init) {
+    int vendor = 0;
+    int intel_dev = 0;
+    if (m_has_override) {
+        vendor = m_override_vendor;
+        intel_dev = m_override_intel_device;
+    }
+    else {
+        const AppSettings cfg = config_mgr::instance().get_settings();
+        vendor = cfg.gpu_vendor;
+        intel_dev = cfg.intel_device;
+    }
+
+    auto set_all_runner_backends = [this](InferenceBackendKind kind) {
+        m_rfdetr.set_backend(kind);
+        m_hisam.set_backend(kind);
+        m_patchwiper.set_backend(kind);
+        m_ocr.set_backend(kind);
+        m_lama.set_backend(kind);
+        m_moebius.set_backend(kind);
+    };
+
+    if (vendor == 1) {
+        // AMD GPU backend (Coming Soon): unload all engines and report disconnected status.
+        unload_all_engines_locked();
+        m_amd_selected = true;
+        LOG_INFO(QStringLiteral("Backend hardware selection: AMD GPU (coming soon); engines unloaded."));
+        return;
+    }
+
+    if (vendor == 2) {
+        const OvDevicePref new_pref = static_cast<OvDevicePref>(std::clamp(intel_dev, 0, 2));
+        const bool kind_changed = (m_active_kind != InferenceBackendKind::OpenVino) || m_amd_selected;
+        const bool pref_changed = (m_ov_pref != new_pref);
+        if (kind_changed || pref_changed) {
+            unload_all_engines_locked();
+        }
+        m_amd_selected = false;
+        m_active_kind = InferenceBackendKind::OpenVino;
+        m_ov_pref = new_pref;
+        set_all_runner_backends(m_active_kind);
+
+        auto& ov = OpenVinoRuntime::instance();
+        if (!ov.is_runtime_ready() || force_init) {
+            ov.init(m_app_dir);
+        }
+        ov.set_device_pref(m_ov_pref);
+        return;
+    }
+
+    // Default (vendor == 0): NVIDIA TensorRT-RTX 1.8.2
+    const bool kind_changed = (m_active_kind != InferenceBackendKind::TensorRtRtx) || m_amd_selected;
+    if (kind_changed) {
+        unload_all_engines_locked();
+    }
+    m_amd_selected = false;
+    m_active_kind = InferenceBackendKind::TensorRtRtx;
+    set_all_runner_backends(m_active_kind);
+
+    auto& trt = TrtRtxRuntime::instance();
+    if (!trt.is_runtime_ready() || force_init) {
+        trt.init(m_app_dir);
+    }
+}
+
+bool TrtRtxBackend::is_active_runtime_ready() const noexcept {
+    InferenceBackendKind kind = InferenceBackendKind::TensorRtRtx;
+    bool amd = false;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        kind = m_active_kind;
+        amd = m_amd_selected;
+    }
+    if (amd) {
+        return false;
+    }
+    if (kind == InferenceBackendKind::OpenVino) {
+        return OpenVinoRuntime::instance().is_runtime_ready();
+    }
+    return TrtRtxRuntime::instance().is_runtime_ready();
+}
+
+bool TrtRtxBackend::has_model_key(const QString& key) const {
+    InferenceBackendKind kind = InferenceBackendKind::TensorRtRtx;
+    bool amd = false;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        kind = m_active_kind;
+        amd = m_amd_selected;
+    }
+    if (amd) {
+        return false;
+    }
+
+    if (kind == InferenceBackendKind::OpenVino) {
+        const auto& ov = OpenVinoRuntime::instance();
+        if (key == QStringLiteral("rfdetr"))              return ov.has_model_pair(QStringLiteral("rfdetr_bubble_14cls_fp16.xml"));
+        if (key == QStringLiteral("hisam"))               return ov.has_model_pair(QStringLiteral("hisam_fp16.xml"));
+        if (key == QStringLiteral("lama"))                return ov.has_model_pair(QStringLiteral("lama_fp16.xml"));
+        if (key == QStringLiteral("moebius_vae_encoder")) return ov.has_model_pair(QStringLiteral("vae_encoder.xml"));
+        if (key == QStringLiteral("moebius_unet"))        return ov.has_model_pair(QStringLiteral("moebius_unet.xml"));
+        if (key == QStringLiteral("moebius_vae_decoder")) return ov.has_model_pair(QStringLiteral("vae_decoder.xml"));
+        if (key == QStringLiteral("patchwiper_wln"))      return ov.has_model_pair(QStringLiteral("patchwiper_wln.xml"));
+        if (key == QStringLiteral("patchwiper_rgn"))      return ov.has_model_pair(QStringLiteral("patchwiper_rgn.xml"));
+        if (key == QStringLiteral("ocr_encoder"))         return ov.has_model_pair(QStringLiteral("ocr_encoder.xml"));
+        if (key == QStringLiteral("ocr_decoder"))         return ov.has_model_pair(QStringLiteral("ocr_decoder.xml"));
+        if (key == QStringLiteral("ocr_vocab"))           return ov.has_file(QStringLiteral("ocr_vocab_16384.json"));
+        return false;
+    }
+
+    const auto& rt = TrtRtxRuntime::instance();
+    if (key == QStringLiteral("rfdetr"))              return rt.has_model_file(QStringLiteral("rfdetr_bubble_14cls_fp16.trt"));
+    if (key == QStringLiteral("hisam"))               return rt.has_model_file(QStringLiteral("hisam_fp16.trt"));
+    if (key == QStringLiteral("lama"))                return rt.has_model_file(QStringLiteral("lama_fp16.trt"));
+    if (key == QStringLiteral("moebius_vae_encoder")) return rt.has_model_file(QStringLiteral("vae_encoder.trt"));
+    if (key == QStringLiteral("moebius_unet"))        return rt.has_model_file(QStringLiteral("moebius_unet.trt"));
+    if (key == QStringLiteral("moebius_vae_decoder")) return rt.has_model_file(QStringLiteral("vae_decoder.trt"));
+    if (key == QStringLiteral("patchwiper_wln"))      return rt.has_model_file(QStringLiteral("patchwiper_wln.trt"));
+    if (key == QStringLiteral("patchwiper_rgn"))      return rt.has_model_file(QStringLiteral("patchwiper_rgn.trt"));
+    if (key == QStringLiteral("ocr_encoder"))         return rt.has_model_file(QStringLiteral("ocr_encoder.trt"));
+    if (key == QStringLiteral("ocr_decoder"))         return rt.has_model_file(QStringLiteral("ocr_decoder.trt"));
+    if (key == QStringLiteral("ocr_vocab"))           return rt.has_model_file(QStringLiteral("ocr_vocab_16384.json"));
+    return false;
+}
+
+bool TrtRtxBackend::has_ocr_models() const {
+    return has_model_key(QStringLiteral("ocr_encoder"))
+        && has_model_key(QStringLiteral("ocr_decoder"))
+        && has_model_key(QStringLiteral("ocr_vocab"));
+}
+
+bool TrtRtxBackend::has_moebius_models() const {
+    return has_model_key(QStringLiteral("moebius_vae_encoder"))
+        && has_model_key(QStringLiteral("moebius_unet"))
+        && has_model_key(QStringLiteral("moebius_vae_decoder"));
+}
+
+bool TrtRtxBackend::has_patchwiper_models() const {
+    return has_model_key(QStringLiteral("patchwiper_wln"))
+        && has_model_key(QStringLiteral("patchwiper_rgn"));
 }
 
 void TrtRtxBackend::unload_heavy_engines_locked() noexcept {
@@ -437,6 +603,13 @@ void TrtRtxBackend::unload_heavy_engines_locked() noexcept {
 
 void TrtRtxBackend::prepare_for_heavy_stage_locked() noexcept {
     unload_heavy_engines_locked();
+
+    // OpenVINO low-RAM lifecycle (docs/openvino.md §3.6): unload ALL engines including LaMa
+    // before loading a heavy stage so peak RAM / shared iGPU memory stays ~1.5-2.0 GB.
+    if (m_active_kind == InferenceBackendKind::OpenVino) {
+        m_lama.unload();
+        return;
+    }
 
     if (m_lama.is_loaded()) {
         size_t free_b = 0;
@@ -453,6 +626,11 @@ void TrtRtxBackend::prepare_for_heavy_stage_locked() noexcept {
 
 void TrtRtxBackend::enforce_idle_vram_budget_locked() noexcept {
     unload_heavy_engines_locked();
+
+    // OpenVINO skips CUDA query_vram / DXGI checks entirely.
+    if (m_active_kind == InferenceBackendKind::OpenVino) {
+        return;
+    }
 
     if (m_lama.is_loaded()) {
         size_t free_b = 0;
@@ -478,21 +656,115 @@ void TrtRtxBackend::unload_all_engines_locked() noexcept {
     m_ocr.unload();
     m_lama.unload();
     m_moebius.unload();
-    TrtRtxRuntime::trim_vram_pool();
+    if (m_active_kind == InferenceBackendKind::TensorRtRtx && TrtRtxRuntime::instance().is_runtime_ready()) {
+        TrtRtxRuntime::trim_vram_pool();
+    }
 }
 
 bool TrtRtxBackend::is_connected() const {
-    const auto& rt = TrtRtxRuntime::instance();
-    if (!rt.is_runtime_ready()) return false;
-    // Connected as soon as the TensorRT-RTX runtime is ready AND at least the Cleaning pack (LaMa) exists.
-    return rt.has_model_file("lama_fp16.trt");
+    if (!is_active_runtime_ready()) {
+        return false;
+    }
+    // Connected as soon as the active runtime is ready AND at least the Cleaning pack (LaMa) exists.
+    return has_model_key(QStringLiteral("lama"));
 }
 
 BackendStatus TrtRtxBackend::status() const {
+    InferenceBackendKind kind = InferenceBackendKind::TensorRtRtx;
+    bool amd = false;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        kind = m_active_kind;
+        amd = m_amd_selected;
+    }
+
+    BackendStatus st;
+
+    if (amd) {
+        st.runtime_name = QStringLiteral("AMD GPU (Coming Soon)");
+        st.connected = false;
+        st.is_openvino = false;
+        st.active_model_folder.clear();
+        st.active_device_name = QStringLiteral("AMD GPU");
+        st.models_dir.clear();
+        st.summary = QStringLiteral("AMD GPU backend coming soon. Select Intel / CPU (OpenVINO) for AVX2 CPU inference.");
+        st.models = {
+            { "rfdetr",              "Detector",                    "Locates speech bubbles, free text, SFX, and watermarks",       false, false, 2, QString() },
+            { "hisam",               "Mask Generator",              "Segments pixel-accurate text strokes inside detected regions", false, false, 2, QString() },
+            { "lama",                "Fast Cleaner",                "Fast inpainting for gradients, screentones, and moderate art", false, false, 1, QString() },
+            { "moebius_vae_encoder", "Heavy Cleaner — Encoder",     "Encodes complex artwork crops into diffusion latent space",    false, false, 1, QString() },
+            { "moebius_unet",        "Heavy Cleaner — Denoiser",    "Diffusion denoiser for complex multi-color artwork redrawing", false, false, 1, QString() },
+            { "moebius_vae_decoder", "Heavy Cleaner — Decoder",     "Decodes denoised latents back to full-resolution pixels",      false, false, 1, QString() },
+            { "patchwiper_wln",      "Watermark Detector",          "Localizes pixel-exact watermark masks inside candidate crops", false, false, 2, QString() },
+            { "patchwiper_rgn",      "Watermark Remover",           "2-pass sparse residual watermark cleaner",                     false, false, 2, QString() },
+            { "ocr_encoder",         "Typesetter — Vision Encoder", "Encodes bubble RGB + stroke probability map for unified OCR",  false, false, 3, QString() },
+            { "ocr_decoder",         "Typesetter — Text Decoder",   "Decodes multilingual text, bubble class, and typography",      false, false, 3, QString() }
+        };
+        return st;
+    }
+
+    if (kind == InferenceBackendKind::OpenVino) {
+        const auto& ov = OpenVinoRuntime::instance();
+        const OvDeviceChoice dev = ov.active_device();
+        const QString ver_short = ov.version_short();
+
+        st.runtime_name = ver_short.isEmpty()
+                              ? QStringLiteral("OpenVINO 2026.5.1")
+                              : (QStringLiteral("OpenVINO ") + ver_short);
+        st.is_openvino = true;
+        st.active_model_folder = QStringLiteral("openvino");
+        st.active_device_name = dev.full_name.isEmpty() ? dev.device_id : dev.full_name;
+        st.models_dir = ov.model_pack_dir();
+
+        const bool has_rfdetr      = ov.has_model_pair(QStringLiteral("rfdetr_bubble_14cls_fp16.xml"));
+        const bool has_hisam       = ov.has_model_pair(QStringLiteral("hisam_fp16.xml"));
+        const bool has_lama        = ov.has_model_pair(QStringLiteral("lama_fp16.xml"));
+        const bool has_vae_enc     = ov.has_model_pair(QStringLiteral("vae_encoder.xml"));
+        const bool has_unet        = ov.has_model_pair(QStringLiteral("moebius_unet.xml"));
+        const bool has_vae_dec     = ov.has_model_pair(QStringLiteral("vae_decoder.xml"));
+        const bool has_pw_wln      = ov.has_model_pair(QStringLiteral("patchwiper_wln.xml"));
+        const bool has_pw_rgn      = ov.has_model_pair(QStringLiteral("patchwiper_rgn.xml"));
+        const bool has_ocr_enc     = ov.has_model_pair(QStringLiteral("ocr_encoder.xml"));
+        const bool has_ocr_dec     = ov.has_model_pair(QStringLiteral("ocr_decoder.xml"))
+                                  && ov.has_file(QStringLiteral("ocr_vocab_16384.json"));
+
+        st.models = {
+            { "rfdetr",              "Detector",                    "Locates speech bubbles, free text, SFX, and watermarks",       has_rfdetr,  m_rfdetr.is_loaded(),              2, "rfdetr_bubble_14cls_fp16.xml" },
+            { "hisam",               "Mask Generator",              "Segments pixel-accurate text strokes inside detected regions", has_hisam,   m_hisam.is_loaded(),               2, "hisam_fp16.xml" },
+            { "lama",                "Fast Cleaner",                "Fast inpainting for gradients, screentones, and moderate art", has_lama,    m_lama.is_loaded(),                1, "lama_fp16.xml" },
+            { "moebius_vae_encoder", "Heavy Cleaner — Encoder",     "Encodes complex artwork crops into diffusion latent space",    has_vae_enc, m_moebius.is_vae_encoder_loaded(), 1, "vae_encoder.xml" },
+            { "moebius_unet",        "Heavy Cleaner — Denoiser",    "Diffusion denoiser for complex multi-color artwork redrawing", has_unet,    m_moebius.is_unet_loaded(),        1, "moebius_unet.xml" },
+            { "moebius_vae_decoder", "Heavy Cleaner — Decoder",     "Decodes denoised latents back to full-resolution pixels",      has_vae_dec, m_moebius.is_vae_decoder_loaded(), 1, "vae_decoder.xml" },
+            { "patchwiper_wln",      "Watermark Detector",          "Localizes pixel-exact watermark masks inside candidate crops", has_pw_wln,  m_patchwiper.is_wln_loaded(),      2, "patchwiper_wln.xml" },
+            { "patchwiper_rgn",      "Watermark Remover",           "2-pass sparse residual watermark cleaner",                     has_pw_rgn,  m_patchwiper.is_rgn_loaded(),      2, "patchwiper_rgn.xml" },
+            { "ocr_encoder",         "Typesetter — Vision Encoder", "Encodes bubble RGB + stroke probability map for unified OCR",  has_ocr_enc, m_ocr.is_loaded(),                 3, "ocr_encoder.xml" },
+            { "ocr_decoder",         "Typesetter — Text Decoder",   "Decodes multilingual text, bubble class, and typography",      has_ocr_dec, m_ocr.is_loaded(),                 3, "ocr_decoder.xml" }
+        };
+
+        st.connected = ov.is_runtime_ready() && has_lama;
+
+        if (!ov.is_runtime_ready()) {
+            st.summary = ov.last_error().isEmpty()
+                ? QStringLiteral("OpenVINO runtime not loaded.")
+                : ov.last_error();
+        }
+        else if (!st.connected) {
+            st.summary = QStringLiteral("Missing OpenVINO model pack for %1 (%2).")
+                             .arg(st.active_device_name, dev.device_id);
+        }
+        else {
+            int found = 0;
+            for (const auto& m : st.models) if (m.available) ++found;
+            st.summary = QStringLiteral("%1 ready on %2 (%3) — %4/%5 models found.")
+                             .arg(st.runtime_name, st.active_device_name, dev.device_id)
+                             .arg(found).arg(st.models.size());
+        }
+        return st;
+    }
+
     const auto& rt = TrtRtxRuntime::instance();
     const GpuSmInfo gpu = rt.gpu_info();
 
-    BackendStatus st;
     const int ver = rt.runtime_version();
     if (ver > 0) {
         st.runtime_name = QString("TensorRT-RTX %1.%2.%3")
@@ -503,6 +775,10 @@ BackendStatus TrtRtxBackend::status() const {
     else {
         st.runtime_name = "TensorRT-RTX";
     }
+    st.is_openvino = false;
+    st.active_model_folder = gpu.folder_name;
+    st.active_device_name = gpu.gpu_name;
+    st.models_dir = rt.model_pack_dir();
 
     const bool has_rfdetr      = rt.has_model_file("rfdetr_bubble_14cls_fp16.trt");
     const bool has_hisam       = rt.has_model_file("hisam_fp16.trt");
@@ -552,6 +828,32 @@ BackendStatus TrtRtxBackend::status() const {
 }
 
 BackendStatus TrtRtxBackend::refresh_models() {
+    InferenceBackendKind kind = InferenceBackendKind::TensorRtRtx;
+    OvDevicePref ov_pref = OvDevicePref::AutoGpu;
+    bool amd = false;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        kind = m_active_kind;
+        ov_pref = m_ov_pref;
+        amd = m_amd_selected;
+    }
+
+    if (amd) {
+        return status();
+    }
+
+    if (kind == InferenceBackendKind::OpenVino) {
+        auto& ov = OpenVinoRuntime::instance();
+        if (!ov.is_runtime_ready()) {
+            ov.init(m_app_dir);
+            ov.set_device_pref(ov_pref);
+        }
+        else {
+            ov.rescan_models();
+        }
+        return status();
+    }
+
     auto& rt = TrtRtxRuntime::instance();
     if (!rt.is_runtime_ready()) {
         rt.init(m_app_dir);
@@ -773,11 +1075,10 @@ BackendCallResult TrtRtxBackend::detect_masks_internal(
     if (out_raw_prob) out_raw_prob->release();
     if (out_dets) *out_dets = RfDetrResult{};
 
-    const auto& rt = TrtRtxRuntime::instance();
-    if (!rt.is_runtime_ready()) {
+    if (!is_active_runtime_ready()) {
         return BackendCallResult{ false, false, status().summary };
     }
-    if (!rt.has_model_file("rfdetr_bubble_14cls_fp16.trt") || !rt.has_model_file("hisam_fp16.trt")) {
+    if (!has_model_key(QStringLiteral("rfdetr")) || !has_model_key(QStringLiteral("hisam"))) {
         const QStringList missing = missing_models_for_pack(ModelPackTier::DetectAndClean);
         return BackendCallResult{
             false,
@@ -1016,11 +1317,7 @@ BackendCallResult TrtRtxBackend::run_ocr_and_geometry(
         return BackendCallResult{ true, false, "No text regions detected on this page." };
     }
 
-    const auto& rt = TrtRtxRuntime::instance();
-    const bool ocr_available = rt.is_runtime_ready()
-                            && rt.has_model_file("ocr_encoder.trt")
-                            && rt.has_model_file("ocr_decoder.trt")
-                            && rt.has_model_file("ocr_vocab_16384.json");
+    const bool ocr_available = is_active_runtime_ready() && has_ocr_models();
     if (!ocr_available) {
         const QStringList missing = missing_models_for_pack(ModelPackTier::FullScanlation);
         return BackendCallResult{
@@ -1182,10 +1479,7 @@ BackendCallResult TrtRtxBackend::detect_and_ocr(
     const AppSettings cfg = config_mgr::instance().get_settings();
     const bool use_cache = cfg.trt_rtx_jit_cache;
     const bool allow_clean_sfx = sfx_clean_enabled(cfg);
-    const auto& rt = TrtRtxRuntime::instance();
-    const bool ocr_available = rt.has_model_file("ocr_encoder.trt")
-                            && rt.has_model_file("ocr_decoder.trt")
-                            && rt.has_model_file("ocr_vocab_16384.json");
+    const bool ocr_available = has_ocr_models();
 
     std::vector<OcrStyleResult> ocr_results;
     std::vector<int> ocr_btypes(dets.text_boxes.size(), -1);
@@ -1379,11 +1673,10 @@ BackendCallResult TrtRtxBackend::clean_page_full(
     const bool has_cached = find_cached_context(page_key, page_rgb.size(), cached);
 
     QString err;
-    const auto& rt = TrtRtxRuntime::instance();
 
     // --- 1. Watermark Removal via PatchWiper (RF-DETR "others" only, bypasses Hi-SAM) ---
     if (cfg.remove_watermarks && has_cached && !cached.watermarks_cleaned && !cached.dets.watermark_boxes.empty()) {
-        if (rt.has_model_file("patchwiper_wln.trt") && rt.has_model_file("patchwiper_rgn.trt")) {
+        if (has_patchwiper_models()) {
             prepare_for_heavy_stage_locked();
             report(8, "Removing watermarks...");
             int cleaned_wm = 0;
@@ -1435,9 +1728,7 @@ BackendCallResult TrtRtxBackend::clean_page_full(
         const std::vector<axis_cleaner_ops::CleanRegionPlan> plans =
             axis_cleaner_ops::classify_regions(page_rgb, bin_mask, mode, cfg, hint_boxes, region_hints);
 
-        const bool moebius_available = rt.has_model_file("vae_encoder.trt")
-                                    && rt.has_model_file("moebius_unet.trt")
-                                    && rt.has_model_file("vae_decoder.trt");
+        const bool moebius_available = has_moebius_models();
 
         std::vector<cv::Rect> lama_bboxes;
         std::vector<MoebiusRegion> moebius_regions;
@@ -1649,8 +1940,7 @@ BackendCallResult TrtRtxBackend::process_chapter_staged(
     if (!is_connected()) {
         return BackendCallResult{ false, false, status().summary };
     }
-    const auto& rt = TrtRtxRuntime::instance();
-    if (!rt.has_model_file("rfdetr_bubble_14cls_fp16.trt") || !rt.has_model_file("hisam_fp16.trt")) {
+    if (!has_model_key(QStringLiteral("rfdetr")) || !has_model_key(QStringLiteral("hisam"))) {
         const QStringList missing = missing_models_for_pack(ModelPackTier::DetectAndClean);
         return BackendCallResult{
             false,
@@ -1668,12 +1958,8 @@ BackendCallResult TrtRtxBackend::process_chapter_staged(
     const bool allow_typeset_sfx = sfx_typeset_enabled(cfg);
     const bool include_wm = cfg.remove_watermarks && run_clean;
     const int base_dil = std::clamp(cfg.mask_dilation_px, 0, 24);
-    const bool ocr_available = rt.has_model_file("ocr_encoder.trt")
-                            && rt.has_model_file("ocr_decoder.trt")
-                            && rt.has_model_file("ocr_vocab_16384.json");
-    const bool moebius_available = rt.has_model_file("vae_encoder.trt")
-                                && rt.has_model_file("moebius_unet.trt")
-                                && rt.has_model_file("vae_decoder.trt");
+    const bool ocr_available = has_ocr_models();
+    const bool moebius_available = has_moebius_models();
 
     const int total_pages = static_cast<int>(filepaths.size());
     out_pages.resize(static_cast<size_t>(total_pages));
@@ -1974,9 +2260,7 @@ BackendCallResult TrtRtxBackend::process_chapter_staged(
                 }
             }
 
-            if (!pw_chunk_indices.empty() &&
-                rt.has_model_file("patchwiper_wln.trt") &&
-                rt.has_model_file("patchwiper_rgn.trt")) {
+            if (!pw_chunk_indices.empty() && has_patchwiper_models()) {
                 prepare_for_heavy_stage_locked();
                 report_chunk(chunk_start, chunk_len, 0.52,
                              QString("Removing watermarks (pages %1–%2)...").arg(chunk_start + 1).arg(chunk_end));
@@ -2361,6 +2645,16 @@ BackendCallResult TrtRtxBackend::process_chapter_staged(
 BackendCallResult TrtRtxBackend::free_vram() {
     std::lock_guard<std::mutex> lock(m_state_mutex);
     unload_all_engines_locked();
+    if (m_active_kind == InferenceBackendKind::OpenVino) {
+        return BackendCallResult{
+            true,
+            false,
+            QStringLiteral("OpenVINO compiled model cache cleared from memory.")
+        };
+    }
+    if (m_amd_selected) {
+        return BackendCallResult{ true, false, QStringLiteral("Model cache cleared.") };
+    }
     size_t free_b = 0, total_b = 0;
     if (TrtRtxRuntime::query_vram(free_b, total_b) && total_b > 0) {
         const double free_gb = static_cast<double>(free_b) / (1024.0 * 1024.0 * 1024.0);

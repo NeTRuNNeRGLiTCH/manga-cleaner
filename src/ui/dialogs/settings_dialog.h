@@ -412,11 +412,13 @@ private:
     toggle_switch* m_tog_screentone = nullptr;
 
     // 2. Models controls
+    QLabel* m_lbl_active_runtime = nullptr;
     QComboBox* m_combo_vendor = nullptr;
     QWidget* m_intel_device_row = nullptr;
     QComboBox* m_combo_intel_device = nullptr;
     QComboBox* m_combo_model_pack = nullptr;
     QLabel* m_lbl_models_summary = nullptr;
+    QPushButton* m_btn_download_models = nullptr;
     QVBoxLayout* m_models_list_layout = nullptr;
 
     // 3. Redraw controls

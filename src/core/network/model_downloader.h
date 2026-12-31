@@ -17,7 +17,7 @@ struct DownloadProgress {
     int file_index = 0;        // 1-based current file
     int total_files = 0;
     QString current_role;      // e.g. "Heavy Cleaner (Denoiser)"
-    QString current_filename;  // e.g. "moebius_unet.trt"
+    QString current_filename;  // e.g. "moebius_unet.trt" or "moebius_unet.bin"
     qint64 file_bytes = 0;
     qint64 file_total = 0;
     qint64 overall_bytes = 0;
@@ -28,7 +28,8 @@ struct DownloadProgress {
 
 Q_DECLARE_METATYPE(DownloadProgress)
 
-// Native WinHTTP resumable Hugging Face model downloader for Axis Studio.
+// Native WinHTTP resumable Hugging Face model downloader for Axis Studio
+// (supports both TensorRT-RTX SM engines and OpenVINO IR .xml/.bin models).
 // Runs on a dedicated background std::thread with manual cross-host redirect
 // handling, .part resume via HTTP Range, atomic MoveFileExW finalization, and
 // cooperative chunk-level cancellation.

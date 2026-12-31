@@ -1,6 +1,7 @@
 #ifndef ENGINE_MODELS_PATCHWIPER_RUNNER_H
 #define ENGINE_MODELS_PATCHWIPER_RUNNER_H
 
+#include "src/engine/openvino_runtime.h"
 #include "src/engine/trt_rtx_runtime.h"
 #include "src/engine/models/rfdetr_runner.h"
 
@@ -36,6 +37,14 @@ public:
 
     PatchWiperRunner(const PatchWiperRunner&) = delete;
     PatchWiperRunner& operator=(const PatchWiperRunner&) = delete;
+
+    void set_backend(InferenceBackendKind kind) noexcept {
+        if (kind != m_backend_kind) {
+            unload();
+            m_backend_kind = kind;
+        }
+    }
+    InferenceBackendKind backend() const noexcept { return m_backend_kind; }
 
     // Loads WLN ahead of time if desired; RGN is always lazy-loaded strictly on demand.
     bool load(bool use_jit_cache = true, QString* err = nullptr);
@@ -80,21 +89,25 @@ private:
         cv::Mat& out_cleaned_rgb_512,
         QString* err);
 
+    InferenceBackendKind m_backend_kind = InferenceBackendKind::TensorRtRtx;
     std::atomic<bool> m_wln_loaded{ false };
     std::atomic<bool> m_rgn_loaded{ false };
 
     std::unique_ptr<TrtEngine> m_wln;
+    std::unique_ptr<OvEngine> m_ov_wln;
     GpuBuffer m_d_wln_img;
     GpuBuffer m_d_wln_prob;
     std::vector<float> m_h_wln_img;
     std::vector<float> m_h_wln_prob;
 
     std::unique_ptr<TrtEngine> m_rgn;
+    std::unique_ptr<OvEngine> m_ov_rgn;
     GpuBuffer m_d_rgn_img_a;
     GpuBuffer m_d_rgn_img_b;
     GpuBuffer m_d_rgn_mask;
     GpuBuffer m_d_rgn_active_idx;
     std::vector<float> m_h_rgn_img;
+    std::vector<float> m_h_rgn_pass1;
     std::vector<float> m_h_rgn_mask;
 };
 

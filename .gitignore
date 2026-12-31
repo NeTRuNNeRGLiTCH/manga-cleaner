@@ -64,15 +64,18 @@ axis_deps.props
 *.exe
 *.dll
 
-# --- AI model packs & TensorRT-RTX runtime caches ---
-# Per-SM TensorRT-RTX engine bundles are hosted on Hugging Face, never in git.
+# --- AI model packs & runtime caches (TensorRT-RTX + OpenVINO) ---
+# Per-SM TensorRT-RTX & universal OpenVINO bundles are hosted on Hugging Face, never in git.
 assets/models/
+assets/models_openvino/
+assets/openvino/
 assets/sm*/
 assets/sm75_turing/
 assets/sm86_ampere/
 assets/sm89_ada/
 assets/sm120_blackwell/
 trt_cache/
+ov_cache/
 *.trt
 *.trtcache
 *.engine

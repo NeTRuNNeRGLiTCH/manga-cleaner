@@ -1,6 +1,7 @@
 #ifndef ENGINE_MODELS_HISAM_RUNNER_H
 #define ENGINE_MODELS_HISAM_RUNNER_H
 
+#include "src/engine/openvino_runtime.h"
 #include "src/engine/trt_rtx_runtime.h"
 #include "src/engine/models/rfdetr_runner.h"
 
@@ -32,6 +33,14 @@ public:
     HisamRunner(const HisamRunner&) = delete;
     HisamRunner& operator=(const HisamRunner&) = delete;
 
+    void set_backend(InferenceBackendKind kind) noexcept {
+        if (kind != m_backend_kind) {
+            unload();
+            m_backend_kind = kind;
+        }
+    }
+    InferenceBackendKind backend() const noexcept { return m_backend_kind; }
+
     bool load(bool use_jit_cache = true, QString* err = nullptr);
     void unload() noexcept;
     bool is_loaded() const noexcept { return m_loaded.load(std::memory_order_acquire); }
@@ -56,8 +65,10 @@ public:
         int sfx_extra_px = 3);
 
 private:
+    InferenceBackendKind m_backend_kind = InferenceBackendKind::TensorRtRtx;
     std::atomic<bool> m_loaded{ false };
     std::unique_ptr<TrtEngine> m_engine;
+    std::unique_ptr<OvEngine> m_ov_engine;
 
     GpuBuffer m_d_image;
     GpuBuffer m_d_stroke_mask;

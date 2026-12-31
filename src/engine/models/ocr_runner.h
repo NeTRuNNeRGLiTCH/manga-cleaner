@@ -1,6 +1,7 @@
 #ifndef ENGINE_MODELS_OCR_RUNNER_H
 #define ENGINE_MODELS_OCR_RUNNER_H
 
+#include "src/engine/openvino_runtime.h"
 #include "src/engine/trt_rtx_runtime.h"
 #include "src/engine/models/rfdetr_runner.h"
 
@@ -69,6 +70,14 @@ public:
     OcrRunner(const OcrRunner&) = delete;
     OcrRunner& operator=(const OcrRunner&) = delete;
 
+    void set_backend(InferenceBackendKind kind) noexcept {
+        if (kind != m_backend_kind) {
+            unload();
+            m_backend_kind = kind;
+        }
+    }
+    InferenceBackendKind backend() const noexcept { return m_backend_kind; }
+
     bool load(bool use_jit_cache = true, QString* err = nullptr);
     void unload() noexcept;
     bool is_loaded() const noexcept;
@@ -101,11 +110,14 @@ public:
 private:
     bool load_vocab(QString* err);
 
+    InferenceBackendKind m_backend_kind = InferenceBackendKind::TensorRtRtx;
     std::atomic<bool> m_loaded{ false };
     std::vector<std::string> m_vocab;
 
     std::unique_ptr<TrtEngine> m_encoder;
     std::unique_ptr<TrtEngine> m_decoder;
+    std::unique_ptr<OvEngine> m_ov_encoder;
+    std::unique_ptr<OvEngine> m_ov_decoder;
 
     // Pre-allocated GPU buffers (zero per-step cudaMalloc!).
     GpuBuffer m_d_pixel_4ch;   // [1, 4, 512, 512] float32

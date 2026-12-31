@@ -10,6 +10,7 @@
 #include <vector>
 #include <opencv2/opencv.hpp>
 
+#include "src/engine/openvino_runtime.h"
 #include "src/engine/trt_rtx_runtime.h"
 
 namespace axis_engine {
@@ -34,6 +35,14 @@ public:
 
     MoebiusRunner(const MoebiusRunner&) = delete;
     MoebiusRunner& operator=(const MoebiusRunner&) = delete;
+
+    void set_backend(InferenceBackendKind kind) noexcept {
+        if (kind != m_backend_kind) {
+            unload();
+            m_backend_kind = kind;
+        }
+    }
+    InferenceBackendKind backend() const noexcept { return m_backend_kind; }
 
     // Staged sub-engine loading is enabled by default (and enforced in load()) to guarantee < 4 GB VRAM.
     void set_staged_vram_mode(bool enabled) noexcept { m_staged_mode = enabled; }
@@ -151,6 +160,7 @@ private:
 
     std::array<double, kNumTrainTimesteps> m_alphas_cumprod{};
 
+    InferenceBackendKind m_backend_kind = InferenceBackendKind::TensorRtRtx;
     bool m_use_jit_cache = true;
     bool m_staged_mode = true;
     std::atomic<bool> m_staged_ready{ false };
@@ -161,6 +171,9 @@ private:
     std::unique_ptr<TrtEngine> m_vae_encoder;
     std::unique_ptr<TrtEngine> m_unet;
     std::unique_ptr<TrtEngine> m_vae_decoder;
+    std::unique_ptr<OvEngine> m_ov_vae_encoder;
+    std::unique_ptr<OvEngine> m_ov_unet;
+    std::unique_ptr<OvEngine> m_ov_vae_decoder;
 
     // Reusable static GPU buffers (constant pointers for CUDA Graph replay).
     GpuBuffer m_gpu_vae_in;

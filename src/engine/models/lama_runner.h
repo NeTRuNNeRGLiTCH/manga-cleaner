@@ -8,6 +8,7 @@
 #include <vector>
 #include <opencv2/opencv.hpp>
 
+#include "src/engine/openvino_runtime.h"
 #include "src/engine/trt_rtx_runtime.h"
 
 namespace axis_engine {
@@ -22,7 +23,15 @@ public:
     LamaRunner(const LamaRunner&) = delete;
     LamaRunner& operator=(const LamaRunner&) = delete;
 
-    // Loads lama_fp16.trt via TrtRtxRuntime with CUDA Graph enabled and pre-allocates I/O buffers.
+    void set_backend(InferenceBackendKind kind) noexcept {
+        if (kind != m_backend_kind) {
+            unload();
+            m_backend_kind = kind;
+        }
+    }
+    InferenceBackendKind backend() const noexcept { return m_backend_kind; }
+
+    // Loads lama_fp16.trt (TensorRT-RTX) or lama_fp16.xml (OpenVINO) and pre-allocates I/O buffers.
     bool load(bool use_jit_cache = true, QString* err = nullptr);
 
     // Releases engine and all GPU buffers immediately.
@@ -59,8 +68,10 @@ private:
 
     bool bind_static_tensors(QString* err);
 
+    InferenceBackendKind m_backend_kind = InferenceBackendKind::TensorRtRtx;
     std::atomic<bool> m_loaded{ false };
     std::unique_ptr<TrtEngine> m_engine;
+    std::unique_ptr<OvEngine> m_ov_engine;
     GpuBuffer m_gpu_image;
     GpuBuffer m_gpu_mask;
     GpuBuffer m_gpu_out;

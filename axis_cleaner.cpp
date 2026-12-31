@@ -59,6 +59,11 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
+
 namespace {
 
 void sort_paths_naturally(QStringList& paths) {
@@ -1521,6 +1526,13 @@ void axis_cleaner::open_settings_dialog(int initial_tab) {
     connect(&dlg, &settings_dialog::settings_applied, this, [this]() {
         const AppSettings s = config_mgr::instance().get_settings();
         m_canvas->set_screentone_grid(s.canvas_screentone_grid);
+        if (m_pipeline && m_pipeline->backend()) {
+            m_pipeline->backend()->apply_hardware_settings();
+            if (m_inspector) {
+                m_inspector->set_engine_status(
+                    m_pipeline->get_loaded_models_status(), false, m_pipeline->is_backend_connected());
+            }
+        }
         m_inspector->reload_settings();
     });
     connect(&dlg, &settings_dialog::shortcuts_changed, this, [this]() {
@@ -2071,11 +2083,19 @@ int axis_cleaner::capture_ui_showcase(const QString& output_dir, const QString& 
         snap(&vault, "08_font_vault_multilang.png");
     }
 
-    // 9. Settings — Models (All 10 individual TRT models + Active Model Pack + HF Download button)
+    // 9. Settings — Models (Active backend + OpenVINO live preview)
     {
         settings_dialog sd(this, m_pipeline->backend(), 1);
         sd.show();
         snap(&sd, "09_settings_models.png");
+    }
+    if (m_pipeline && m_pipeline->backend()) {
+        ai_backend* be = m_pipeline->backend();
+        be->set_runtime_override(2, 1); // OpenVINO Intel iGPU
+        settings_dialog sd_ov(this, be, 1);
+        sd_ov.show();
+        snap(&sd_ov, "09b_settings_models_openvino.png");
+        be->clear_runtime_override();
     }
 
     // 10. Settings — Redraw (Clean SFX + Remove Watermarks)
@@ -2224,8 +2244,40 @@ int axis_cleaner::run_hf_download_test(const QString& sm_folder, const QString& 
     return (finished_ok && !finished_cancelled) ? 0 : 2;
 }
 
-// === LIVE TENSORRT-RTX END-TO-END PIPELINE VERIFICATION (--e2e-test <img_path> <out_dir>) ===
-int axis_cleaner::run_e2e_verification(const QString& input_image, const QString& output_dir) {
+void axis_cleaner::apply_cli_backend_override(const QString& backend_name, const QString& ov_device_name) {
+    if (!m_pipeline || !m_pipeline->backend()) return;
+
+    int vendor = 0;
+    if (backend_name == QLatin1String("openvino") || backend_name == QLatin1String("ov")
+        || backend_name == QLatin1String("intel") || backend_name == QLatin1String("cpu")
+        || (!ov_device_name.isEmpty() && backend_name.isEmpty())) {
+        vendor = 2;
+    }
+    else if (backend_name == QLatin1String("amd")) {
+        vendor = 1;
+    }
+
+    int intel_dev = 0; // Auto GPU (Arc -> iGPU -> CPU)
+    if (ov_device_name == QLatin1String("igpu") || ov_device_name == QLatin1String("integrated")) {
+        intel_dev = 1;
+    }
+    else if (ov_device_name == QLatin1String("cpu") || backend_name == QLatin1String("cpu")) {
+        intel_dev = 2;
+    }
+
+    m_pipeline->backend()->set_runtime_override(vendor, intel_dev);
+    if (m_inspector) {
+        m_inspector->set_engine_status(
+            m_pipeline->get_loaded_models_status(), false, m_pipeline->is_backend_connected());
+    }
+}
+
+// === LIVE END-TO-END PIPELINE VERIFICATION (--e2e-test <img_path> <out_dir>) ===
+int axis_cleaner::run_e2e_verification(
+    const QString& input_image,
+    const QString& output_dir,
+    InpaintEngine mode)
+{
     m_headless_cli = true;
     QDir().mkpath(output_dir);
     QFile report(QDir(output_dir).filePath("e2e_report.txt"));
@@ -2238,8 +2290,26 @@ int axis_cleaner::run_e2e_verification(const QString& input_image, const QString
         return 11;
     }
 
+    const BackendStatus st = be->status();
     size_t peak_dxgi_bytes = 0;
+    size_t peak_ram_bytes = 0;
     auto log_vram = [&](const QString& stage_tag) {
+        size_t ram_b = 0;
+#ifdef _WIN32
+        PROCESS_MEMORY_COUNTERS pmc{};
+        if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+            ram_b = static_cast<size_t>(pmc.WorkingSetSize);
+            if (ram_b > peak_ram_bytes) peak_ram_bytes = ram_b;
+        }
+#endif
+        if (st.is_openvino) {
+            log << QString("  [MEM %1] Process_RAM=%2 MiB (peak=%3 MiB) | Resident=%4\n")
+                       .arg(stage_tag)
+                       .arg(ram_b / (1024.0 * 1024.0), 0, 'f', 1)
+                       .arg(peak_ram_bytes / (1024.0 * 1024.0), 0, 'f', 1)
+                       .arg(be->status_bar_text());
+            return;
+        }
         size_t proc_b = 0;
         const bool dxgi_ok = axis_engine::TrtRtxRuntime::query_process_vram_bytes(proc_b);
         if (dxgi_ok && proc_b > peak_dxgi_bytes) peak_dxgi_bytes = proc_b;
@@ -2254,8 +2324,11 @@ int axis_cleaner::run_e2e_verification(const QString& input_image, const QString
                    .arg(be->status_bar_text());
     };
 
-    const BackendStatus st = be->status();
-    log << "Runtime: " << st.runtime_name << " | connected=" << (st.connected ? "true" : "false") << "\n";
+    log << "Runtime: " << st.runtime_name
+        << " | is_openvino=" << (st.is_openvino ? "true" : "false")
+        << " | device=" << st.active_device_name
+        << " | folder=" << st.active_model_folder
+        << " | connected=" << (st.connected ? "true" : "false") << "\n";
     log << "Summary: " << st.summary << "\n";
     for (const auto& m : st.models) {
         log << "  Slot [" << m.id << "] (pack=" << m.min_pack_tier << ") " << m.role
@@ -2307,7 +2380,7 @@ int axis_cleaner::run_e2e_verification(const QString& input_image, const QString
     cv::Mat applied_mask;
     std::vector<DetectedBubbleMeta> bubbles = analysis.bubbles;
     const BackendCallResult cln_res = be->clean_page_full(
-        cleaned_rgb, analysis.dilated_mask, input_image, InpaintEngine::Auto, bubbles, nullptr, &applied_mask);
+        cleaned_rgb, analysis.dilated_mask, input_image, mode, bubbles, nullptr, &applied_mask);
     const qint64 cln_ms = t_cln.elapsed();
     log << "\n[STAGE 2: DECOUPLED CLEAN PAGE (PatchWiper + 3-Tier Solid||LaMa->Moebius)] ok=" << cln_res.ok
         << " time=" << cln_ms << " ms | applied_mask_px=" << (applied_mask.empty() ? 0 : cv::countNonZero(applied_mask))
@@ -2437,6 +2510,7 @@ int axis_cleaner::run_e2e_verification(const QString& input_image, const QString
     log << "\n[STAGE 5: FREE VRAM] " << fv.message << "\n";
     log_vram("AFTER_FREE_VRAM");
     log << QString("PEAK_DXGI_VRAM_MIB=%1\n").arg(peak_dxgi_bytes / (1024.0 * 1024.0), 0, 'f', 1);
+    log << QString("PEAK_PROCESS_RAM_MIB=%1\n").arg(peak_ram_bytes / (1024.0 * 1024.0), 0, 'f', 1);
     report.close();
     return 0;
 }
@@ -2447,16 +2521,18 @@ int axis_cleaner::run_chapter_verification(
     const QString& output_dir,
     bool include_sfx,
     const QString& lang,
-    bool use_translate)
+    bool use_translate,
+    InpaintEngine mode)
 {
     m_headless_cli = true;
     QDir().mkpath(output_dir);
 
     ai_backend* be = m_pipeline ? m_pipeline->backend() : nullptr;
     if (!be || !be->is_connected()) {
-        std::fprintf(stderr, "[CHAPTER-TEST] ERROR: TensorRT-RTX backend not connected.\n");
+        std::fprintf(stderr, "[CHAPTER-TEST] ERROR: AI backend not connected.\n");
         return 20;
     }
+    const BackendStatus be_status = be->status();
 
     QDir src_dir(chapter_dir);
     if (!src_dir.exists()) {
@@ -2576,7 +2652,7 @@ int axis_cleaner::run_chapter_verification(
         /*run_clean=*/true,
         /*run_translate=*/true,
         /*run_typeset=*/true,
-        InpaintEngine::Auto,
+        mode,
         pages,
         [&](int pct, const QString& status) {
             const qint64 now_ms = wall_timer.elapsed();
@@ -2827,6 +2903,9 @@ int axis_cleaner::run_chapter_verification(
 
     QJsonObject root;
     root["ok"] = res.ok;
+    root["runtime"] = be_status.runtime_name;
+    root["is_openvino"] = be_status.is_openvino;
+    root["active_device"] = be_status.active_device_name;
     root["message"] = res.message;
     root["chapter_dir"] = chapter_dir;
     root["include_sfx"] = include_sfx;

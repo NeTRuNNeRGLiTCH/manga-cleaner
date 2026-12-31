@@ -2,6 +2,7 @@
 #define ENGINE_TRT_RTX_BACKEND_H
 
 #include "src/core/pipeline/ai_backend.h"
+#include "src/engine/openvino_runtime.h"
 #include "src/engine/models/hisam_runner.h"
 #include "src/engine/models/lama_runner.h"
 #include "src/engine/models/moebius_runner.h"
@@ -38,6 +39,10 @@ public:
     BackendStatus status() const override;
     BackendStatus refresh_models() override;
     QString status_bar_text() const override;
+
+    void apply_hardware_settings() override;
+    void set_runtime_override(int gpu_vendor, int intel_device) override;
+    void clear_runtime_override() override;
 
     BackendCallResult detect_text(
         const cv::Mat& page_rgb,
@@ -109,6 +114,13 @@ private:
         bool watermarks_cleaned = false;
     };
 
+    void apply_hardware_settings_locked(bool force_init);
+    bool is_active_runtime_ready() const noexcept;
+    bool has_model_key(const QString& key) const;
+    bool has_ocr_models() const;
+    bool has_moebius_models() const;
+    bool has_patchwiper_models() const;
+
     void unload_heavy_engines_locked() noexcept;
     void prepare_for_heavy_stage_locked() noexcept;
     void enforce_idle_vram_budget_locked() noexcept;
@@ -145,7 +157,15 @@ private:
     std::atomic<bool> m_cancelled{ false };
     mutable std::mutex m_state_mutex;
 
-    // Individual GPU runners (strictly loaded one heavy stage at a time).
+    // Active runtime selection (TensorRT-RTX vs OpenVINO vs AMD placeholder).
+    InferenceBackendKind m_active_kind = InferenceBackendKind::TensorRtRtx;
+    OvDevicePref m_ov_pref = OvDevicePref::AutoGpu;
+    bool m_amd_selected = false;
+    bool m_has_override = false;
+    int m_override_vendor = 0;
+    int m_override_intel_device = 0;
+
+    // Individual model runners (strictly loaded one heavy stage at a time).
     RfDetrRunner m_rfdetr;
     HisamRunner m_hisam;
     PatchWiperRunner m_patchwiper;

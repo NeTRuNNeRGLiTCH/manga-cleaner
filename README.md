@@ -4,14 +4,15 @@
 
 # Axis Studio `v4.1.0`
 
-**Native C++20 / Qt 6 / TensorRT-RTX AI-Assisted Manga & Webtoon Scanlation Studio**  
+**Native C++20 / Qt 6 / TensorRT-RTX + OpenVINO AI-Assisted Manga & Webtoon Scanlation Studio**  
 *Translate · Detect · Clean · Redraw · Typeset · Export Editable Photoshop PSD*
 
 [![Version](https://img.shields.io/badge/version-4.1.0-3B82F6?style=for-the-badge)](https://github.com/NeTRuNNeRGLiTCH/manga-cleaner/releases)
 [![License](https://img.shields.io/badge/license-Apache_2.0-10B981?style=for-the-badge)](LICENSE.txt)
 [![Platform](https://img.shields.io/badge/Windows-10%2F11_x64-0EA5E9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/NeTRuNNeRGLiTCH/manga-cleaner/releases)
 [![Runtime](https://img.shields.io/badge/NVIDIA-TensorRT--RTX_1.8.2-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](#-ai-engine--model-packs)
-[![Models](https://img.shields.io/badge/Hugging_Face-axis--models-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models)
+[![OpenVINO](https://img.shields.io/badge/Intel%20%2F%20CPU-OpenVINO_2026.5-0068B5?style=for-the-badge&logo=intel&logoColor=white)](#-ai-engine--model-packs)
+[![Models](https://img.shields.io/badge/Hugging_Face-axis--models-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/manga-cleaner-dev/axis-models)
 [![VRAM](https://img.shields.io/badge/Peak_VRAM-<%201.2_GB_(4_GB_GPU_Ready)-8B5CF6?style=for-the-badge)](#-real-world-chapter-benchmarks)
 [![Discord](https://img.shields.io/badge/Discord-Join_Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zcTQ9yG3rE)
 
@@ -113,7 +114,7 @@ Measured end-to-end via `axis_cleaner.exe --chapter-test` on three full-length r
 | **Core Language** | C++20 (`/std:c++20`, `/utf-8`, OpenMP), MSVC `v143` (Windows x64) |
 | **Desktop UI & 3D** | Qt `6.10.2` (`Core`, `Gui`, `Widgets`, `Svg`, `OpenGL`, `OpenGLWidgets`) |
 | **Image & Geometry** | OpenCV `4.12.0` (`opencv_world4120`), custom CIELAB router & watershed geometry |
-| **GPU Inference** | NVIDIA **TensorRT-RTX `1.8.2.18`** (dynamic `tensorrt_rtx_1_8.dll` loader) + **CUDA `13.3`** |
+| **GPU & CPU Inference** | NVIDIA **TensorRT-RTX `1.8.2.18`** (`tensorrt_rtx_1_8.dll`) + **CUDA `13.3`** · **OpenVINO `2026.5.1`** (`openvino_c.dll`, Intel Arc / UHD / Iris Xe iGPU & Intel/AMD AVX2 CPU) |
 | **Typography & PSD** | Qt HarfBuzz (`QTextLayout` / `QRawFont`), custom C++20 `8BPS` / `TySh` / `Txt2` / `lfx2` writer |
 | **Translation & Telemetry** | Native Windows `WinHTTP` (Google Translate API + script-grouped batching), `DXGI` / `D3D12` / `PSAPI` |
 
@@ -121,27 +122,29 @@ Measured end-to-end via `axis_cleaner.exe --chapter-test` on three full-length r
 
 ## AI Engine & Model Packs
 
-Pre-compiled **TensorRT-RTX `1.8.2.18` (`WINDOWS_AMD64`)** engine packs are publicly hosted on Hugging Face at **[`NeTRuNNeRGLiTCH/axis-models`](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models)**. On first launch (or anytime from **Settings → Models**), Axis Studio detects your NVIDIA GPU architecture (`SM`) automatically and downloads your selected pack directly inside the app via native resumable WinHTTP with a non-blocking progress bar — so you can keep playing with 2B on the 3D stage or the built-in mini-games while engines download.
+Pre-compiled **TensorRT-RTX `1.8.2.18` (`WINDOWS_AMD64`)** engine packs and a universal **OpenVINO `2026.5.1` IR (`.xml` + `.bin`)** pack are publicly hosted on Hugging Face at **[`manga-cleaner-dev/axis-models`](https://huggingface.co/manga-cleaner-dev/axis-models)**. On first launch (or anytime from **Settings → Models**), Axis Studio detects your hardware automatically, lets you switch live between **NVIDIA (TensorRT-RTX)** and **Intel / CPU (OpenVINO — Auto GPU / Intel iGPU / AVX2 CPU)** without restarting, and downloads your selected pack directly inside the app via native resumable WinHTTP with a non-blocking progress bar — so you can keep playing with 2B on the 3D stage or the built-in mini-games while models download.
 
-### Supported GPU Architectures & Direct Downloads
+### Supported Backends, Architectures & Direct Downloads
 
-| Folder (Hugging Face) | Compute Capability | Supported NVIDIA GPUs | Contents | Total Size |
+| Folder (Hugging Face) | Runtime / Arch | Supported Hardware | Contents | Total Size |
 | :--- | :---: | :--- | :--- | ---: |
-| [`sm75_turing/`](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models/tree/main/sm75_turing) | `SM 7.5` | RTX 20-series (2060–2080 Ti), GTX 1650–1660 Ti, Quadro RTX | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` *(Turing-safe `lama_fp16.trt`)* | **1.87 GB** (`1.74 GiB`) |
-| [`sm86_ampere/`](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models/tree/main/sm86_ampere) | `SM 8.6` | RTX 30-series (3050–3090 Ti), RTX A2000–A6000 | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` | **1.82 GB** (`1.70 GiB`) |
-| [`sm89_ada/`](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models/tree/main/sm89_ada) | `SM 8.9` | RTX 40-series (4050–4090), RTX 2000–6000 Ada | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` | **1.82 GB** (`1.70 GiB`) |
-| [`sm120_blackwell/`](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models/tree/main/sm120_blackwell) | `SM 12.0` | RTX 50-series (5060–5090), RTX PRO Blackwell | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` | **1.82 GB** (`1.70 GiB`) |
-| [`docs/`](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models/tree/main/docs) | — | C++ Integration & SM-Routing Guides | `rfdetr.md`, `hisam.md`, `ocr.md`, `patchwiper.md`, `lama.md`, `moebius.md`, `tensorrt_rtx.md` | `52 KB` |
-
-*(Manual canvas painting/masking, Translation clipboard, Font Vault, and Editable PSD Export also work without an NVIDIA GPU.)*
+| [`sm75_turing/`](https://huggingface.co/manga-cleaner-dev/axis-models/tree/main/sm75_turing) | `TRT-RTX SM 7.5` | RTX 20-series (2060–2080 Ti), GTX 1650–1660 Ti, Quadro RTX | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` *(Turing-safe `lama_fp16.trt`)* | **1.87 GB** (`1.74 GiB`) |
+| [`sm86_ampere/`](https://huggingface.co/manga-cleaner-dev/axis-models/tree/main/sm86_ampere) | `TRT-RTX SM 8.6` | RTX 30-series (3050–3090 Ti), RTX A2000–A6000 | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` | **1.82 GB** (`1.70 GiB`) |
+| [`sm89_ada/`](https://huggingface.co/manga-cleaner-dev/axis-models/tree/main/sm89_ada) | `TRT-RTX SM 8.9` | RTX 40-series (4050–4090), RTX 2000–6000 Ada | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` | **1.82 GB** (`1.70 GiB`) |
+| [`sm120_blackwell/`](https://huggingface.co/manga-cleaner-dev/axis-models/tree/main/sm120_blackwell) | `TRT-RTX SM 12.0` | RTX 50-series (5060–5090), RTX PRO Blackwell | 10 `.trt` engines + `ocr_vocab_16384.json` + `manifest.json` | **1.82 GB** (`1.70 GiB`) |
+| [`openvino/`](https://huggingface.co/manga-cleaner-dev/axis-models/tree/main/openvino) | `OpenVINO 2026.5` | Intel **Arc** / **UHD / Iris Xe iGPU** · Intel **6th-gen+** & **AMD Ryzen** AVX2 CPUs | 10 `.xml` + 10 `.bin` IR models + `ocr_vocab_16384.json` + `manifest.json` *(universal)* | **1.62 GB** (`1.51 GiB`) |
+| [`docs/`](https://huggingface.co/manga-cleaner-dev/axis-models/tree/main/docs) | — | C++ Integration & SM-Routing Guides | `rfdetr.md`, `hisam.md`, `ocr.md`, `patchwiper.md`, `lama.md`, `moebius.md`, `tensorrt_rtx.md`, `openvino.md` | `68 KB` |
 
 ### Built-In Auto-Downloader (or Manual Hugging Face CLI)
 
-Click **Download Models** inside Axis Studio's **Model Setup Wizard** (or **Settings → Models**) to automatically detect your GPU SM, resume interrupted `.part` downloads, and refresh the engine list upon completion — or fetch your GPU's pack manually from the CLI (replace `sm89_ada` with your GPU's folder):
+Click **Download Models** inside Axis Studio's **Model Setup Wizard** (or **Settings → Models**) to automatically detect your hardware, resume interrupted `.part` downloads, and refresh the engine list upon completion — or fetch a pack manually from the CLI:
 
 ```powershell
-# Install the Hugging Face CLI if needed: pip install -U huggingface_hub
-hf download NeTRuNNeRGLiTCH/axis-models --include "sm89_ada/*" --local-dir ./assets
+# NVIDIA TensorRT-RTX (replace sm89_ada with your GPU's SM folder)
+hf download manga-cleaner-dev/axis-models --include "sm89_ada/*" --local-dir ./assets
+
+# Universal OpenVINO (Intel Arc / UHD / Iris Xe iGPU & Intel/AMD AVX2 CPU)
+hf download manga-cleaner-dev/axis-models --include "openvino/*" --local-dir ./assets
 ```
 
 ### Model Catalog & 3 Pack Tiers
@@ -253,7 +256,7 @@ axis_cleaner/
 1. Download the latest **Axis Studio v4.1.0** portable ZIP from [Releases](https://github.com/NeTRuNNeRGLiTCH/manga-cleaner/releases) and extract it anywhere (no installer required).
 2. Launch `axis_cleaner.exe`.
 3. On first launch, the **Model Setup Wizard** detects your GPU architecture (`sm75_turing`, `sm86_ampere`, `sm89_ada`, or `sm120_blackwell`) and lets you choose your model pack (Pack 1 / Pack 2 / Pack 3).
-4. Click **Download Models** to automatically download your GPU's exact pack from **[Hugging Face (`NeTRuNNeRGLiTCH/axis-models`)](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models)** in the background (with live progress while you interact with the 3D stage or mini-games), or place `.trt` files manually inside `assets/<sm_folder>/` and click **Rescan**.
+4. Click **Download Models** to automatically download your hardware's exact pack from **[Hugging Face (`manga-cleaner-dev/axis-models`)](https://huggingface.co/manga-cleaner-dev/axis-models)** in the background (with live progress while you interact with the 3D stage or mini-games), or place `.trt` / `.xml`+`.bin` files manually inside `assets/<sm_folder>/` (or `assets/openvino/`) and click **Rescan**.
 5. Drop a manga page or an entire chapter folder onto the welcome stage — or press **`Ctrl+O`** / **`Ctrl+Shift+O`**.
 
 ---
@@ -307,6 +310,7 @@ axis_cleaner/
 | `<app_dir>\axis_studio_state.json` | Unified settings, model pack choice, Font Vault profiles, shortcuts, and last open workspace (with `.bak` backup) |
 | `%LOCALAPPDATA%\AxisStudio\working_state\` | Per-page edited images and masks across chapter navigation (auto-pruned after 30 days; wiped by **Clear All**) |
 | `%LOCALAPPDATA%\AxisStudio\trt_cache\<sm>\` | Content-hashed SHA-256 TensorRT-RTX JIT kernel cache (auto-invalidates when engines update) |
+| `%LOCALAPPDATA%\AxisStudio\ov_cache\` | Persistent OpenVINO OpenCL GPU compiled-model disk cache (`7–33s` first-run JIT → `< 0.3s` reload) |
 | `<app_dir>\logs\axis_session_*.log` | Hardware telemetry banner + session warnings/errors |
 
 > [!NOTE]
@@ -318,11 +322,11 @@ axis_cleaner/
 # Capture full UI, theme, Font Vault & 3D stage visual snapshots (optional --showcase-dir for custom pages)
 .\axis_cleaner.exe --ui-snapshot <output_dir> [--showcase-dir <pages_dir>]
 
-# Run single-page decoupled end-to-end verification (Detect -> Clean -> OCR -> EN/AR Translate -> PSD)
-.\axis_cleaner.exe --e2e-test <input_image> <output_dir>
+# Run single-page decoupled end-to-end verification (TensorRT-RTX or OpenVINO GPU/iGPU/CPU)
+.\axis_cleaner.exe --e2e-test <input_image> <output_dir> [--backend trt|openvino] [--ov-device gpu|igpu|cpu] [--inpaint auto|fast|heavy]
 
 # Benchmark an entire chapter with 100 ms DXGI peak VRAM sampling & comparison strips
-.\axis_cleaner.exe --chapter-test <chapter_dir> <output_dir> [--sfx-off] [--lang en|ar|es] [--translate|--no-translate]
+.\axis_cleaner.exe --chapter-test <chapter_dir> <output_dir> [--sfx-off] [--lang en|ar|es] [--translate|--no-translate] [--backend trt|openvino] [--ov-device gpu|igpu|cpu] [--inpaint auto|fast|heavy]
 ```
 
 ---
@@ -349,7 +353,7 @@ All primary shortcuts can be rebound live inside **Settings → Shortcuts & Game
 <details>
 <summary><b>TensorRT-RTX shows "Missing Models" or "Standby"</b></summary>
 
-- Confirm your `.trt` files match your GPU's exact SM folder (`assets/sm75_turing/`, `sm86_ampere/`, `sm89_ada/`, or `sm120_blackwell/`) from [`NeTRuNNeRGLiTCH/axis-models`](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models). TensorRT-RTX engines are architecture-specific.
+- Confirm your `.trt` files match your GPU's exact SM folder (`assets/sm75_turing/`, `sm86_ampere/`, `sm89_ada/`, or `sm120_blackwell/`) or your OpenVINO `.xml`+`.bin` files are in `assets/openvino/` (or `assets/models_openvino/`) from [`manga-cleaner-dev/axis-models`](https://huggingface.co/manga-cleaner-dev/axis-models).
 - If using Pack 3 (Full Scanlation), verify `ocr_vocab_16384.json` is placed alongside `ocr_decoder.trt`.
 - Ensure `tensorrt_rtx_1_8.dll` and `cudart64_13.dll` are in the same folder as `axis_cleaner.exe`, then click **Scan Models** in **Settings → Models**.
 
@@ -382,6 +386,6 @@ All primary shortcuts can be rebound live inside **Settings → Shortcuts & Game
 ## Community & Support
 
 - **Discord Community**: [Join the Axis Studio Discord Server](https://discord.gg/zcTQ9yG3rE) — English, Arabic, Spanish & International scanlation channels, model updates, feature requests, and bug reports.
-- **Model Repository**: [NeTRuNNeRGLiTCH/axis-models on Hugging Face](https://huggingface.co/NeTRuNNeRGLiTCH/axis-models)
+- **Model Repository**: [manga-cleaner-dev/axis-models on Hugging Face](https://huggingface.co/manga-cleaner-dev/axis-models)
 - **GitHub Issues & Releases**: [NeTRuNNeRGLiTCH/manga-cleaner](https://github.com/NeTRuNNeRGLiTCH/manga-cleaner)
 - **License**: Distributed under the [Apache License 2.0](LICENSE.txt).

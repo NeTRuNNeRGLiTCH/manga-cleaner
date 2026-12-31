@@ -41,16 +41,27 @@ constexpr int kMaxRetries       = 2;
 constexpr DWORD kReadChunkBytes = 65536;
 
 constexpr qint64 kFallbackVocabBytes    = 123076;
-constexpr qint64 kFallbackManifestBytes = 6100;
+constexpr qint64 kFallbackManifestBytes = 10017;
+constexpr qint64 kFallbackXmlBytes      = 1024 * 1024;
 constexpr qint64 kMinExistingJsonBytes  = 1000;
+constexpr qint64 kMinExistingXmlBytes   = 1024;
+
+QString strip_model_ext(const QString& filename) {
+    if (filename.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive)
+        || filename.endsWith(QLatin1String(".bin"), Qt::CaseInsensitive)
+        || filename.endsWith(QLatin1String(".trt"), Qt::CaseInsensitive)) {
+        return filename.left(filename.size() - 4);
+    }
+    return filename;
+}
 
 QString hf_raw_url(const QString& sm_folder, const QString& filename) {
-    return QStringLiteral("https://huggingface.co/NeTRuNNeRGLiTCH/axis-models/raw/main/")
+    return QStringLiteral("https://huggingface.co/manga-cleaner-dev/axis-models/raw/main/")
         + sm_folder + QLatin1Char('/') + filename;
 }
 
 QString hf_resolve_url(const QString& sm_folder, const QString& filename) {
-    return QStringLiteral("https://huggingface.co/NeTRuNNeRGLiTCH/axis-models/resolve/main/")
+    return QStringLiteral("https://huggingface.co/manga-cleaner-dev/axis-models/resolve/main/")
         + sm_folder + QLatin1Char('/') + filename;
 }
 
@@ -582,7 +593,17 @@ bool is_existing_file_valid(const QString& final_path, qint64 expected_bytes, bo
         return false;
     }
 
-    if (final_path.endsWith(QLatin1String(".trt"), Qt::CaseInsensitive) && expected_bytes > 0) {
+    if (final_path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive)) {
+        if (sz >= kMinExistingXmlBytes) {
+            out_existing_size = sz;
+            return true;
+        }
+        return false;
+    }
+
+    if ((final_path.endsWith(QLatin1String(".trt"), Qt::CaseInsensitive)
+            || final_path.endsWith(QLatin1String(".bin"), Qt::CaseInsensitive))
+        && expected_bytes > 0) {
         const qint64 min_ok = static_cast<qint64>(static_cast<double>(expected_bytes) * 0.90);
         if (sz >= min_ok) {
             out_existing_size = sz;
@@ -631,18 +652,45 @@ bool ModelDownloader::start_pack_download(
     int pack_tier)
 {
     const int clamped_tier = std::clamp(pack_tier, 1, 3);
+    const QString clean_sm = sm_folder.trimmed();
+    const bool is_openvino = (clean_sm.compare(QLatin1String("openvino"), Qt::CaseInsensitive) == 0);
     QVector<FileJob> jobs;
 
-    const auto& catalog = model_setup_dialog::model_catalog();
-    for (const ModelCatalogEntry& entry : catalog) {
-        if (entry.min_pack > clamped_tier) continue;
-        FileJob job;
-        job.role = entry.role;
-        job.filename = entry.filename;
-        job.expected_bytes = static_cast<qint64>(std::llround(entry.size_mib * 1024.0 * 1024.0));
-        job.is_manifest = false;
-        job.is_json = entry.filename.endsWith(QLatin1String(".json"), Qt::CaseInsensitive);
-        jobs.push_back(std::move(job));
+    if (is_openvino) {
+        const auto& catalog = model_setup_dialog::openvino_model_catalog();
+        for (const ModelCatalogEntry& entry : catalog) {
+            if (entry.min_pack > clamped_tier) continue;
+            const QString stem = strip_model_ext(entry.filename);
+
+            FileJob xml_job;
+            xml_job.role = entry.role + QStringLiteral(" (IR)");
+            xml_job.filename = stem + QStringLiteral(".xml");
+            xml_job.expected_bytes = kFallbackXmlBytes;
+            xml_job.is_manifest = false;
+            xml_job.is_json = false;
+            jobs.push_back(std::move(xml_job));
+
+            FileJob bin_job;
+            bin_job.role = entry.role;
+            bin_job.filename = stem + QStringLiteral(".bin");
+            bin_job.expected_bytes = static_cast<qint64>(std::llround(entry.size_mib * 1024.0 * 1024.0));
+            bin_job.is_manifest = false;
+            bin_job.is_json = false;
+            jobs.push_back(std::move(bin_job));
+        }
+    }
+    else {
+        const auto& catalog = model_setup_dialog::model_catalog();
+        for (const ModelCatalogEntry& entry : catalog) {
+            if (entry.min_pack > clamped_tier) continue;
+            FileJob job;
+            job.role = entry.role;
+            job.filename = entry.filename;
+            job.expected_bytes = static_cast<qint64>(std::llround(entry.size_mib * 1024.0 * 1024.0));
+            job.is_manifest = false;
+            job.is_json = entry.filename.endsWith(QLatin1String(".json"), Qt::CaseInsensitive);
+            jobs.push_back(std::move(job));
+        }
     }
 
     if (clamped_tier >= 3) {
@@ -656,14 +704,14 @@ bool ModelDownloader::start_pack_download(
     }
 
     FileJob manifest;
-    manifest.role = QStringLiteral("Engine Manifest");
+    manifest.role = is_openvino ? QStringLiteral("Model Manifest") : QStringLiteral("Engine Manifest");
     manifest.filename = QStringLiteral("manifest.json");
     manifest.expected_bytes = kFallbackManifestBytes;
     manifest.is_manifest = true;
     manifest.is_json = true;
     jobs.push_back(std::move(manifest));
 
-    return launch_worker(sm_folder, arch_label, dest_dir, clamped_tier, std::move(jobs));
+    return launch_worker(clean_sm, arch_label, dest_dir, clamped_tier, std::move(jobs));
 }
 
 bool ModelDownloader::start_specific_files_download(
@@ -673,7 +721,9 @@ bool ModelDownloader::start_specific_files_download(
     const QStringList& filenames)
 {
     QVector<FileJob> jobs;
-    const auto& catalog = model_setup_dialog::model_catalog();
+    const QString clean_sm = sm_folder.trimmed();
+    const bool is_openvino = (clean_sm.compare(QLatin1String("openvino"), Qt::CaseInsensitive) == 0);
+    const auto& catalog = model_setup_dialog::catalog_for_folder(clean_sm);
 
     QStringList seen;
     for (const QString& raw_name : filenames) {
@@ -688,7 +738,22 @@ bool ModelDownloader::start_specific_files_download(
 
         bool matched_catalog = false;
         for (const ModelCatalogEntry& entry : catalog) {
-            if (entry.filename.compare(name, Qt::CaseInsensitive) == 0) {
+            if (is_openvino) {
+                const QString stem = strip_model_ext(entry.filename);
+                if (name.compare(stem + QStringLiteral(".xml"), Qt::CaseInsensitive) == 0) {
+                    job.role = entry.role + QStringLiteral(" (IR)");
+                    job.expected_bytes = kFallbackXmlBytes;
+                    matched_catalog = true;
+                    break;
+                }
+                if (name.compare(stem + QStringLiteral(".bin"), Qt::CaseInsensitive) == 0) {
+                    job.role = entry.role;
+                    job.expected_bytes = static_cast<qint64>(std::llround(entry.size_mib * 1024.0 * 1024.0));
+                    matched_catalog = true;
+                    break;
+                }
+            }
+            else if (entry.filename.compare(name, Qt::CaseInsensitive) == 0) {
                 job.role = entry.role;
                 job.expected_bytes = static_cast<qint64>(std::llround(entry.size_mib * 1024.0 * 1024.0));
                 matched_catalog = true;
@@ -701,8 +766,12 @@ bool ModelDownloader::start_specific_files_download(
                 job.expected_bytes = kFallbackVocabBytes;
             }
             else if (job.is_manifest) {
-                job.role = QStringLiteral("Engine Manifest");
+                job.role = is_openvino ? QStringLiteral("Model Manifest") : QStringLiteral("Engine Manifest");
                 job.expected_bytes = kFallbackManifestBytes;
+            }
+            else if (name.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive)) {
+                job.role = name;
+                job.expected_bytes = kFallbackXmlBytes;
             }
             else {
                 job.role = name;
@@ -717,7 +786,7 @@ bool ModelDownloader::start_specific_files_download(
         return false;
     }
 
-    return launch_worker(sm_folder, arch_label, dest_dir, 3, std::move(jobs));
+    return launch_worker(clean_sm, arch_label, dest_dir, 3, std::move(jobs));
 }
 
 bool ModelDownloader::launch_worker(
@@ -741,7 +810,10 @@ bool ModelDownloader::launch_worker(
     join_previous_thread();
     m_cancel.store(false);
 
-    const QString clean_sm = sm_folder.trimmed();
+    QString clean_sm = sm_folder.trimmed();
+    if (clean_sm.compare(QLatin1String("openvino"), Qt::CaseInsensitive) == 0) {
+        clean_sm = QStringLiteral("openvino");
+    }
     const QString clean_arch = arch_label.trimmed().isEmpty() ? clean_sm : arch_label.trimmed();
     const QString clean_dest = QDir::cleanPath(dest_dir.trimmed());
 
@@ -817,12 +889,29 @@ void ModelDownloader::worker_main(
                 const QJsonObject models_obj = doc.object().value(QStringLiteral("models")).toObject();
                 for (auto it = models_obj.begin(); it != models_obj.end(); ++it) {
                     const QJsonObject m = it.value().toObject();
-                    const QString fname = m.value(QStringLiteral("file")).toString();
                     const double size_mib = m.value(QStringLiteral("size_mib")).toDouble(0.0);
-                    if (!fname.isEmpty() && size_mib > 0.0) {
-                        exact_sizes.insert(
-                            fname.toLower(),
-                            static_cast<qint64>(std::llround(size_mib * 1024.0 * 1024.0)));
+                    const qint64 size_bytes = (size_mib > 0.0)
+                        ? static_cast<qint64>(std::llround(size_mib * 1024.0 * 1024.0))
+                        : 0;
+
+                    // TensorRT-RTX manifest entry ("file": "*.trt")
+                    const QString fname = m.value(QStringLiteral("file")).toString();
+                    if (!fname.isEmpty() && size_bytes > 0) {
+                        exact_sizes.insert(fname.toLower(), size_bytes);
+                    }
+
+                    // OpenVINO IR manifest entry ("bin": "*.bin", "xml": "*.xml")
+                    const QString bin_name = m.value(QStringLiteral("bin")).toString();
+                    if (!bin_name.isEmpty() && size_bytes > 0) {
+                        exact_sizes.insert(bin_name.toLower(), size_bytes);
+                    }
+                    const QString xml_name = m.value(QStringLiteral("xml")).toString();
+                    if (!xml_name.isEmpty()) {
+                        const double xml_mib = m.value(QStringLiteral("xml_size_mib")).toDouble(0.0);
+                        const qint64 xml_bytes = (xml_mib > 0.0)
+                            ? static_cast<qint64>(std::llround(xml_mib * 1024.0 * 1024.0))
+                            : kFallbackXmlBytes;
+                        exact_sizes.insert(xml_name.toLower(), xml_bytes);
                     }
                 }
                 for (FileJob& job : jobs) {

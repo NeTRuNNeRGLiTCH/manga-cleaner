@@ -127,7 +127,9 @@ bool OcrRunner::is_loaded() const noexcept {
 
 bool OcrRunner::load_vocab(QString* err) {
     m_vocab.clear();
-    const QString vocab_path = TrtRtxRuntime::instance().resolve_model_file(QStringLiteral("ocr_vocab_16384.json"));
+    const QString vocab_path = (m_backend_kind == InferenceBackendKind::OpenVino)
+        ? OpenVinoRuntime::instance().resolve_model_file(QStringLiteral("ocr_vocab_16384.json"))
+        : TrtRtxRuntime::instance().resolve_model_file(QStringLiteral("ocr_vocab_16384.json"));
     if (vocab_path.isEmpty()) {
         if (err) {
             *err = QStringLiteral("Unified OCR: could not locate ocr_vocab_16384.json");
@@ -182,6 +184,35 @@ bool OcrRunner::load(bool use_jit_cache, QString* err) {
         return false;
     }
 
+    const size_t pixel_elems = static_cast<size_t>(4) * kCropSize * kCropSize;
+
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        m_ov_encoder = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("ocr_encoder"),
+            QStringLiteral("ocr_encoder.xml"),
+            OvModelRole::OcrEncoder,
+            err);
+        if (!m_ov_encoder) {
+            unload();
+            return false;
+        }
+
+        m_ov_decoder = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("ocr_decoder"),
+            QStringLiteral("ocr_decoder.xml"),
+            OvModelRole::OcrDecoder,
+            err);
+        if (!m_ov_decoder) {
+            unload();
+            return false;
+        }
+
+        m_h_pixel_4ch.resize(pixel_elems);
+        m_roi_gate.resize(static_cast<size_t>(kCropSize) * kCropSize);
+        m_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     m_encoder = TrtRtxRuntime::instance().load_engine(
         QStringLiteral("ocr_encoder"),
         QStringLiteral("ocr_encoder.trt"),
@@ -218,7 +249,6 @@ bool OcrRunner::load(bool use_jit_cache, QString* err) {
         return false;
     }
 
-    const size_t pixel_elems = static_cast<size_t>(4) * kCropSize * kCropSize;
     const size_t cross_elems = static_cast<size_t>(kNumLayers) * 1u * kNumHeads * kCrossLen * kHeadDim;
     const size_t self_elems = static_cast<size_t>(kNumLayers) * 1u * kNumHeads * kMaxPastLen * kHeadDim;
     const size_t logits_elems = static_cast<size_t>(2) * kVocabSize;
@@ -265,6 +295,14 @@ void OcrRunner::unload() noexcept {
     m_roi_gate.clear();
     m_roi_gate.shrink_to_fit();
 
+    if (m_ov_decoder) {
+        m_ov_decoder->unload();
+        m_ov_decoder.reset();
+    }
+    if (m_ov_encoder) {
+        m_ov_encoder->unload();
+        m_ov_encoder.reset();
+    }
     if (m_decoder) {
         m_decoder->unload();
         m_decoder.reset();
@@ -779,6 +817,115 @@ bool OcrRunner::recognize_bubble(
             dst_b[idx] = lut_m11[px[2]];
             dst_p[idx] = gate_row[x] ? prob_row[x] : 0.0f;
         }
+    }
+
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        // 5. Run OpenVINO Encoder ONCE -> zero-copy cross_k & cross_v bound directly to decoder!
+        if (!m_ov_encoder->set_input_host_ptr(
+                "pixel_4ch",
+                ov_element_type_e::F32,
+                { 1, 4, kCropSize, kCropSize },
+                m_h_pixel_4ch.data(),
+                err) ||
+            !m_ov_encoder->infer(err)) {
+            return false;
+        }
+
+        // Keep cross_k and cross_v handles alive across the entire autoregressive decode loop.
+        OvTensorHandle cross_k = m_ov_encoder->get_output_tensor("cross_k", err);
+        OvTensorHandle cross_v = m_ov_encoder->get_output_tensor("cross_v", err);
+        if (!cross_k || !cross_v) {
+            return false;
+        }
+
+        if (!m_ov_decoder->set_input_tensor("cross_k", cross_k.get(), err) ||
+            !m_ov_decoder->set_input_tensor("cross_v", cross_v.get(), err)) {
+            return false;
+        }
+
+        std::vector<int64_t> seq;
+        seq.reserve(static_cast<size_t>(kMaxNewTokens) + 2u);
+        seq.push_back(kTokTaskFull);
+
+        // 6a. Prefill step: input_ids = [1, 4], empty past_self_k/v [8, 1, 12, 0, 64].
+        int64_t prefill_ids[2] = { kTokBos, kTokTaskFull };
+        OvTensorHandle past_k = OvTensorHandle::create_allocated(
+            ov_element_type_e::F32, { kNumLayers, 1, kNumHeads, 0, kHeadDim }, err);
+        OvTensorHandle past_v = OvTensorHandle::create_allocated(
+            ov_element_type_e::F32, { kNumLayers, 1, kNumHeads, 0, kHeadDim }, err);
+        if (!past_k || !past_v) {
+            return false;
+        }
+
+        if (!m_ov_decoder->set_input_host_ptr("input_ids", ov_element_type_e::I64, { 1, 2 }, prefill_ids, err) ||
+            !m_ov_decoder->set_input_tensor("past_self_k", past_k.get(), err) ||
+            !m_ov_decoder->set_input_tensor("past_self_v", past_v.get(), err) ||
+            !m_ov_decoder->infer(err)) {
+            return false;
+        }
+
+        OvTensorHandle logits_t = m_ov_decoder->get_output_tensor("logits", err);
+        if (!logits_t || !logits_t.data<const float>() ||
+            logits_t.element_count() < static_cast<size_t>(2) * static_cast<size_t>(kVocabSize)) {
+            if (err && err->isEmpty()) {
+                *err = QStringLiteral("Unified OCR (OpenVINO): invalid prefill logits tensor");
+            }
+            return false;
+        }
+
+        int64_t next_token = argmax_row(logits_t.data<const float>() + kVocabSize, kVocabSize);
+        seq.push_back(next_token);
+
+        // 6b. Autoregressive decode loop (clone present_self_k/v into fresh past_k/v — never alias!).
+        for (int step = 1; step < kMaxNewTokens && next_token != kTokEos; ++step) {
+            if ((step & 15) == 0 && task_cancel_requested()) {
+                if (err) {
+                    *err = QStringLiteral("Cancelled");
+                }
+                return false;
+            }
+            if (step + 1 > kMaxPastLen) {
+                break;
+            }
+
+            OvTensorHandle pres_k = m_ov_decoder->get_output_tensor("present_self_k", err);
+            OvTensorHandle pres_v = m_ov_decoder->get_output_tensor("present_self_v", err);
+            if (!pres_k || !pres_v) {
+                return false;
+            }
+
+            OvTensorHandle next_past_k = OvTensorHandle::clone_from(pres_k.get(), err);
+            OvTensorHandle next_past_v = OvTensorHandle::clone_from(pres_v.get(), err);
+            if (!next_past_k || !next_past_v) {
+                return false;
+            }
+
+            past_k = std::move(next_past_k);
+            past_v = std::move(next_past_v);
+
+            int64_t step_id = next_token;
+            if (!m_ov_decoder->set_input_host_ptr("input_ids", ov_element_type_e::I64, { 1, 1 }, &step_id, err) ||
+                !m_ov_decoder->set_input_tensor("past_self_k", past_k.get(), err) ||
+                !m_ov_decoder->set_input_tensor("past_self_v", past_v.get(), err) ||
+                !m_ov_decoder->infer(err)) {
+                return false;
+            }
+
+            logits_t = m_ov_decoder->get_output_tensor("logits", err);
+            if (!logits_t || !logits_t.data<const float>() ||
+                logits_t.element_count() < static_cast<size_t>(kVocabSize)) {
+                if (err && err->isEmpty()) {
+                    *err = QStringLiteral("Unified OCR (OpenVINO): invalid decode logits tensor at step %1").arg(step);
+                }
+                return false;
+            }
+
+            next_token = argmax_row(logits_t.data<const float>(), kVocabSize);
+            seq.push_back(next_token);
+        }
+
+        (void)parse_sequence(seq, crop_scale, out);
+        return true;
     }
 
     // 5. Run Encoder ONCE -> cross_k & cross_v remain GPU-resident!

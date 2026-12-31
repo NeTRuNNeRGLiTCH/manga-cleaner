@@ -193,6 +193,9 @@
     <ClCompile Include="src\diagnostics\logger.cpp">
       <Filter>Source Files\diagnostics</Filter>
     </ClCompile>
+    <ClCompile Include="src\engine\openvino_runtime.cpp">
+      <Filter>Source Files\engine</Filter>
+    </ClCompile>
     <ClCompile Include="src\engine\trt_rtx_runtime.cpp">
       <Filter>Source Files\engine</Filter>
     </ClCompile>
@@ -438,6 +441,9 @@
     </ClInclude>
     <ClInclude Include="src\diagnostics\logger.h">
       <Filter>Header Files\diagnostics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\openvino_runtime.h">
+      <Filter>Header Files\engine</Filter>
     </ClInclude>
     <ClInclude Include="src\engine\trt_rtx_runtime.h">
       <Filter>Header Files\engine</Filter>

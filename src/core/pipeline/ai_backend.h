@@ -39,8 +39,12 @@ struct ModelSlotInfo {
 using ModelSlotStatus = ModelSlotInfo;
 
 struct BackendStatus {
-    QString runtime_name;              // e.g. "TensorRT-RTX 1.8.2"
+    QString runtime_name;              // e.g. "TensorRT-RTX 1.8.2" or "OpenVINO 2026.5.1"
     bool connected = false;            // True once a real inference backend is attached
+    bool is_openvino = false;          // True when OpenVINO (Intel GPU / iGPU / CPU) is active
+    QString active_model_folder;       // e.g. "sm89_ada" or "openvino"
+    QString active_device_name;        // e.g. "Intel(R) UHD Graphics (iGPU)" or "NVIDIA GeForce RTX 4060"
+    QString models_dir;                // Resolved absolute path to active model directory on disk
     QString summary;                   // Single-line summary for Settings > Models
     std::vector<ModelSlotInfo> models; // Generic model slot statuses
 };
@@ -130,6 +134,13 @@ public:
     virtual BackendStatus status() const = 0;
     virtual BackendStatus refresh_models() = 0;
     virtual QString status_bar_text() const = 0;
+
+    // Live hardware/backend switching (TensorRT-RTX <-> OpenVINO GPU/iGPU/CPU) from config_mgr.
+    virtual void apply_hardware_settings() {}
+
+    // Headless CLI runtime override (without mutating persisted settings).
+    virtual void set_runtime_override(int /*gpu_vendor*/, int /*intel_device*/) {}
+    virtual void clear_runtime_override() {}
 
     // Returns display labels for any required models in pack_tier (1..3) that are missing on disk.
     virtual QStringList missing_models_for_pack(int pack_tier) const;

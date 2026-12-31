@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -145,6 +146,25 @@ bool LamaRunner::load(bool use_jit_cache, QString* err) {
         return true;
     }
 
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        m_ov_engine = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("lama"),
+            QStringLiteral("lama_fp16.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_engine || !m_ov_engine->is_loaded()) {
+            m_ov_engine.reset();
+            return false;
+        }
+
+        m_host_image.resize(kImgTotalElems);
+        m_host_mask.resize(kMaskTotalElems);
+        m_host_out.resize(kImgTotalElems);
+        m_loaded.store(true, std::memory_order_release);
+        LOG_INFO(QStringLiteral("LamaRunner loaded (OpenVINO on %1)").arg(m_ov_engine->device_id()));
+        return true;
+    }
+
     m_engine = TrtRtxRuntime::instance().load_engine(
         "lama",
         "lama_fp16.trt",
@@ -188,6 +208,10 @@ void LamaRunner::unload() noexcept {
     m_gpu_image.free();
     m_gpu_mask.free();
     m_gpu_out.free();
+    if (m_ov_engine) {
+        m_ov_engine->unload();
+        m_ov_engine.reset();
+    }
     if (m_engine) {
         m_engine->save_cache_if_dirty();
         m_engine->unload();
@@ -288,28 +312,61 @@ bool LamaRunner::run_crop_512(
         }
     }
 
-    cudaStream_t stream = m_engine->stream();
-    if (!m_gpu_image.upload_async(m_host_image.data(), kImgTotalElems * sizeof(float), stream) ||
-        !m_gpu_mask.upload_async(m_host_mask.data(), kMaskTotalElems * sizeof(float), stream)) {
-        const QString msg = "LamaRunner: GPU upload failed";
-        LOG_ERROR(msg);
-        if (err) *err = msg;
-        return false;
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (!m_ov_engine || !m_ov_engine->is_loaded()) {
+            const QString msg = "LamaRunner (OpenVINO): engine is not loaded";
+            if (err) *err = msg;
+            return false;
+        }
+        if (!m_ov_engine->set_input_host_ptr(
+                "image",
+                ov_element_type_e::F32,
+                { 1, 3, kTileSize, kTileSize },
+                m_host_image.data(),
+                err) ||
+            !m_ov_engine->set_input_host_ptr(
+                "mask",
+                ov_element_type_e::F32,
+                { 1, 1, kTileSize, kTileSize },
+                m_host_mask.data(),
+                err) ||
+            !m_ov_engine->infer(err)) {
+            return false;
+        }
+        OvTensorHandle out_t = m_ov_engine->get_output_tensor("inpainted", err);
+        const size_t out_bytes = kImgTotalElems * sizeof(float);
+        if (!out_t || !out_t.data<const float>() || out_t.byte_size() < out_bytes) {
+            if (err && err->isEmpty()) {
+                *err = "LamaRunner (OpenVINO): invalid inpainted output tensor";
+            }
+            return false;
+        }
+        std::memcpy(m_host_out.data(), out_t.data<const float>(), out_bytes);
     }
+    else {
+        cudaStream_t stream = m_engine->stream();
+        if (!m_gpu_image.upload_async(m_host_image.data(), kImgTotalElems * sizeof(float), stream) ||
+            !m_gpu_mask.upload_async(m_host_mask.data(), kMaskTotalElems * sizeof(float), stream)) {
+            const QString msg = "LamaRunner: GPU upload failed";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
 
-    if (!m_engine->enqueue()) {
-        const QString msg = "LamaRunner: TensorRT-RTX enqueue failed";
-        LOG_ERROR(msg);
-        if (err) *err = msg;
-        return false;
-    }
+        if (!m_engine->enqueue()) {
+            const QString msg = "LamaRunner: TensorRT-RTX enqueue failed";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
 
-    if (!m_gpu_out.download_async(m_host_out.data(), kImgTotalElems * sizeof(float), stream) ||
-        !m_engine->sync()) {
-        const QString msg = "LamaRunner: GPU download/sync failed";
-        LOG_ERROR(msg);
-        if (err) *err = msg;
-        return false;
+        if (!m_gpu_out.download_async(m_host_out.data(), kImgTotalElems * sizeof(float), stream) ||
+            !m_engine->sync()) {
+            const QString msg = "LamaRunner: GPU download/sync failed";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
     }
 
     // Unpack NCHW FP32 [0.0, 1.0] -> HWC CV_8UC3 RGB.

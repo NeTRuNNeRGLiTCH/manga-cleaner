@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <utility>
 
 namespace axis_engine {
@@ -425,6 +426,32 @@ bool RfDetrRunner::load(bool use_jit_cache, QString* err) {
     }
     unload();
 
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        m_ov_engine = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("rfdetr"),
+            QStringLiteral("rfdetr_bubble_14cls_fp16.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_engine) {
+            return false;
+        }
+
+        const std::vector<int64_t> det_dims = m_ov_engine->output_static_shape("dets");
+        const std::vector<int64_t> lbl_dims = m_ov_engine->output_static_shape("labels");
+        m_num_queries = (det_dims.size() == 3 && det_dims[1] > 0) ? static_cast<int>(det_dims[1]) : 300;
+        m_num_label_cols = (lbl_dims.size() == 3 && lbl_dims[2] > 0) ? static_cast<int>(lbl_dims[2]) : 15;
+
+        const size_t in_elems = static_cast<size_t>(3) * kInputSize * kInputSize;
+        const size_t det_elems = static_cast<size_t>(m_num_queries) * 4u;
+        const size_t lbl_elems = static_cast<size_t>(m_num_queries) * static_cast<size_t>(m_num_label_cols);
+
+        m_h_input.resize(in_elems);
+        m_h_dets.resize(det_elems);
+        m_h_labels.resize(lbl_elems);
+        m_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     m_engine = TrtRtxRuntime::instance().load_engine(
         QStringLiteral("rfdetr"),
         QStringLiteral("rfdetr_bubble_14cls_fp16.trt"),
@@ -486,6 +513,10 @@ void RfDetrRunner::unload() noexcept {
     m_h_dets.shrink_to_fit();
     m_h_labels.clear();
     m_h_labels.shrink_to_fit();
+    if (m_ov_engine) {
+        m_ov_engine->unload();
+        m_ov_engine.reset();
+    }
     if (m_engine) {
         m_engine->unload();
         m_engine.reset();
@@ -573,13 +604,15 @@ bool RfDetrRunner::detect(
     const size_t det_bytes = m_h_dets.size() * sizeof(float);
     const size_t lbl_bytes = m_h_labels.size() * sizeof(float);
 
-    if (!m_engine->set_tensor_address("input", m_d_input.data()) ||
-        !m_engine->set_tensor_address("dets", m_d_dets.data()) ||
-        !m_engine->set_tensor_address("labels", m_d_labels.data())) {
-        if (err) {
-            *err = QStringLiteral("RF-DETR: failed to bind tensor addresses");
+    if (m_backend_kind == InferenceBackendKind::TensorRtRtx) {
+        if (!m_engine->set_tensor_address("input", m_d_input.data()) ||
+            !m_engine->set_tensor_address("dets", m_d_dets.data()) ||
+            !m_engine->set_tensor_address("labels", m_d_labels.data())) {
+            if (err) {
+                *err = QStringLiteral("RF-DETR: failed to bind tensor addresses");
+            }
+            return false;
         }
-        return false;
     }
 
     std::vector<RawDetection> raw_text;
@@ -615,16 +648,41 @@ bool RfDetrRunner::detect(
             }
         }
 
-        const cudaStream_t stream = m_engine->stream();
-        if (!m_d_input.upload_async(m_h_input.data(), in_bytes, stream) ||
-            !m_engine->enqueue() ||
-            !m_d_dets.download_async(m_h_dets.data(), det_bytes, stream) ||
-            !m_d_labels.download_async(m_h_labels.data(), lbl_bytes, stream) ||
-            !m_engine->sync()) {
-            if (err) {
-                *err = QStringLiteral("RF-DETR: inference execution failed");
+        if (m_backend_kind == InferenceBackendKind::OpenVino) {
+            if (!m_ov_engine->set_input_host_ptr(
+                    "input",
+                    ov_element_type_e::F32,
+                    { 1, 3, kInputSize, kInputSize },
+                    m_h_input.data(),
+                    err) ||
+                !m_ov_engine->infer(err)) {
+                return false;
             }
-            return false;
+            OvTensorHandle dets_t = m_ov_engine->get_output_tensor("dets", err);
+            OvTensorHandle labels_t = m_ov_engine->get_output_tensor("labels", err);
+            if (!dets_t || !labels_t ||
+                !dets_t.data<const float>() || !labels_t.data<const float>() ||
+                dets_t.byte_size() < det_bytes || labels_t.byte_size() < lbl_bytes) {
+                if (err && err->isEmpty()) {
+                    *err = QStringLiteral("RF-DETR (OpenVINO): invalid output tensor shape or buffer");
+                }
+                return false;
+            }
+            std::memcpy(m_h_dets.data(), dets_t.data<const float>(), det_bytes);
+            std::memcpy(m_h_labels.data(), labels_t.data<const float>(), lbl_bytes);
+        }
+        else {
+            const cudaStream_t stream = m_engine->stream();
+            if (!m_d_input.upload_async(m_h_input.data(), in_bytes, stream) ||
+                !m_engine->enqueue() ||
+                !m_d_dets.download_async(m_h_dets.data(), det_bytes, stream) ||
+                !m_d_labels.download_async(m_h_labels.data(), lbl_bytes, stream) ||
+                !m_engine->sync()) {
+                if (err) {
+                    *err = QStringLiteral("RF-DETR: inference execution failed");
+                }
+                return false;
+            }
         }
 
         // Exact Top-300 global per-class sigmoid on labels[:, :14] (docs/rfdetr.md 4.1).

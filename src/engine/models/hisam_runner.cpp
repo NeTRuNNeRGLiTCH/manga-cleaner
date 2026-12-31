@@ -210,6 +210,24 @@ bool HisamRunner::load(bool use_jit_cache, QString* err) {
     }
     unload();
 
+    const size_t img_elems = static_cast<size_t>(3) * kWindowSize * kWindowSize;
+    const size_t mask_elems = static_cast<size_t>(kWindowSize) * kWindowSize;
+
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        m_ov_engine = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("hisam"),
+            QStringLiteral("hisam_fp16.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_engine) {
+            return false;
+        }
+        m_h_image.resize(img_elems);
+        m_h_stroke_mask.resize(mask_elems);
+        m_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     m_engine = TrtRtxRuntime::instance().load_engine(
         QStringLiteral("hisam"),
         QStringLiteral("hisam_fp16.trt"),
@@ -219,9 +237,6 @@ bool HisamRunner::load(bool use_jit_cache, QString* err) {
     if (!m_engine) {
         return false;
     }
-
-    const size_t img_elems = static_cast<size_t>(3) * kWindowSize * kWindowSize;
-    const size_t mask_elems = static_cast<size_t>(kWindowSize) * kWindowSize;
 
     if (!m_d_image.ensure(img_elems * sizeof(float)) ||
         !m_d_stroke_mask.ensure(mask_elems * sizeof(float))) {
@@ -246,6 +261,10 @@ void HisamRunner::unload() noexcept {
     m_h_image.shrink_to_fit();
     m_h_stroke_mask.clear();
     m_h_stroke_mask.shrink_to_fit();
+    if (m_ov_engine) {
+        m_ov_engine->unload();
+        m_ov_engine.reset();
+    }
     if (m_engine) {
         m_engine->unload();
         m_engine.reset();
@@ -304,12 +323,14 @@ bool HisamRunner::segment(
         }
     }
 
-    if (!m_engine->set_tensor_address("image", m_d_image.data()) ||
-        !m_engine->set_tensor_address("stroke_mask", m_d_stroke_mask.data())) {
-        if (err) {
-            *err = QStringLiteral("Hi-SAM: failed to bind tensor addresses");
+    if (m_backend_kind == InferenceBackendKind::TensorRtRtx) {
+        if (!m_engine->set_tensor_address("image", m_d_image.data()) ||
+            !m_engine->set_tensor_address("stroke_mask", m_d_stroke_mask.data())) {
+            if (err) {
+                *err = QStringLiteral("Hi-SAM: failed to bind tensor addresses");
+            }
+            return false;
         }
-        return false;
     }
 
     cv::Mat logit_sum = cv::Mat::zeros(H, W, CV_32FC1);
@@ -349,15 +370,36 @@ bool HisamRunner::segment(
             }
         }
 
-        const cudaStream_t stream = m_engine->stream();
-        if (!m_d_image.upload_async(m_h_image.data(), img_bytes, stream) ||
-            !m_engine->enqueue() ||
-            !m_d_stroke_mask.download_async(m_h_stroke_mask.data(), mask_bytes, stream) ||
-            !m_engine->sync()) {
-            if (err) {
-                *err = QStringLiteral("Hi-SAM: inference execution failed");
+        if (m_backend_kind == InferenceBackendKind::OpenVino) {
+            if (!m_ov_engine->set_input_host_ptr(
+                    "image",
+                    ov_element_type_e::F32,
+                    { 1, 3, kWindowSize, kWindowSize },
+                    m_h_image.data(),
+                    err) ||
+                !m_ov_engine->infer(err)) {
+                return false;
             }
-            return false;
+            OvTensorHandle mask_t = m_ov_engine->get_output_tensor("stroke_mask", err);
+            if (!mask_t || !mask_t.data<const float>() || mask_t.byte_size() < mask_bytes) {
+                if (err && err->isEmpty()) {
+                    *err = QStringLiteral("Hi-SAM (OpenVINO): invalid stroke_mask output tensor");
+                }
+                return false;
+            }
+            std::memcpy(m_h_stroke_mask.data(), mask_t.data<const float>(), mask_bytes);
+        }
+        else {
+            const cudaStream_t stream = m_engine->stream();
+            if (!m_d_image.upload_async(m_h_image.data(), img_bytes, stream) ||
+                !m_engine->enqueue() ||
+                !m_d_stroke_mask.download_async(m_h_stroke_mask.data(), mask_bytes, stream) ||
+                !m_engine->sync()) {
+                if (err) {
+                    *err = QStringLiteral("Hi-SAM: inference execution failed");
+                }
+                return false;
+            }
         }
 
         for (int y = 0; y < vh; ++y) {

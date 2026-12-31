@@ -38,8 +38,14 @@ public:
     // CLI live Hugging Face model downloader test (--test-hf-download <sm_folder> <dest_dir>)
     int run_hf_download_test(const QString& sm_folder, const QString& dest_dir);
 
-    // CLI live TensorRT-RTX end-to-end pipeline verification hook (--e2e-test <img_path> <out_dir>)
-    int run_e2e_verification(const QString& input_image, const QString& output_dir);
+    // CLI headless runtime override (--backend trt|openvino --ov-device gpu|igpu|cpu)
+    void apply_cli_backend_override(const QString& backend_name, const QString& ov_device_name);
+
+    // CLI live end-to-end pipeline verification hook (--e2e-test <img_path> <out_dir>)
+    int run_e2e_verification(
+        const QString& input_image,
+        const QString& output_dir,
+        InpaintEngine mode = InpaintEngine::Auto);
 
     // CLI full-chapter staged benchmark & verification hook (--chapter-test <chapter_dir> <out_dir>)
     int run_chapter_verification(
@@ -47,7 +53,8 @@ public:
         const QString& output_dir,
         bool include_sfx = true,
         const QString& lang = QStringLiteral("en"),
-        bool use_translate = true);
+        bool use_translate = true,
+        InpaintEngine mode = InpaintEngine::Auto);
 
     // Interactive startup hook: restores unified workspace state and runs SM model setup / missing check.
     void schedule_startup_checks();

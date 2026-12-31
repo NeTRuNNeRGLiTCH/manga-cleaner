@@ -1,6 +1,7 @@
 #ifndef ENGINE_MODELS_RFDETR_RUNNER_H
 #define ENGINE_MODELS_RFDETR_RUNNER_H
 
+#include "src/engine/openvino_runtime.h"
 #include "src/engine/trt_rtx_runtime.h"
 
 #include <QString>
@@ -40,6 +41,14 @@ public:
     RfDetrRunner(const RfDetrRunner&) = delete;
     RfDetrRunner& operator=(const RfDetrRunner&) = delete;
 
+    void set_backend(InferenceBackendKind kind) noexcept {
+        if (kind != m_backend_kind) {
+            unload();
+            m_backend_kind = kind;
+        }
+    }
+    InferenceBackendKind backend() const noexcept { return m_backend_kind; }
+
     bool load(bool use_jit_cache = true, QString* err = nullptr);
     void unload() noexcept;
     bool is_loaded() const noexcept { return m_loaded.load(std::memory_order_acquire); }
@@ -56,8 +65,10 @@ public:
     static cv::Rect2f expand_roi(const cv::Rect2f& tight, float scale, float min_pad_px, int page_w, int page_h);
 
 private:
+    InferenceBackendKind m_backend_kind = InferenceBackendKind::TensorRtRtx;
     std::atomic<bool> m_loaded{ false };
     std::unique_ptr<TrtEngine> m_engine;
+    std::unique_ptr<OvEngine> m_ov_engine;
     int m_num_queries = 300;
     int m_num_label_cols = 15;
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace axis_engine {
 
@@ -286,6 +287,29 @@ void PatchWiperRunner::unload() noexcept {
 }
 
 bool PatchWiperRunner::load_wln(bool use_jit_cache, QString* err) {
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (m_ov_wln && m_ov_wln->is_loaded()) {
+            return true;
+        }
+        unload_wln();
+
+        m_ov_wln = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("patchwiper_wln"),
+            QStringLiteral("patchwiper_wln.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_wln) {
+            return false;
+        }
+
+        const size_t img_elems = static_cast<size_t>(3) * kCrop * kCrop;
+        const size_t prob_elems = static_cast<size_t>(kCrop) * kCrop;
+        m_h_wln_img.resize(img_elems);
+        m_h_wln_prob.resize(prob_elems);
+        m_wln_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     if (m_wln && m_wln->is_loaded()) {
         return true;
     }
@@ -326,6 +350,10 @@ void PatchWiperRunner::unload_wln() noexcept {
     m_h_wln_img.shrink_to_fit();
     m_h_wln_prob.clear();
     m_h_wln_prob.shrink_to_fit();
+    if (m_ov_wln) {
+        m_ov_wln->unload();
+        m_ov_wln.reset();
+    }
     if (m_wln) {
         m_wln->unload();
         m_wln.reset();
@@ -333,6 +361,30 @@ void PatchWiperRunner::unload_wln() noexcept {
 }
 
 bool PatchWiperRunner::load_rgn(bool use_jit_cache, QString* err) {
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (m_ov_rgn && m_ov_rgn->is_loaded()) {
+            return true;
+        }
+        unload_rgn();
+
+        m_ov_rgn = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("patchwiper_rgn"),
+            QStringLiteral("patchwiper_rgn.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_rgn) {
+            return false;
+        }
+
+        const size_t img_elems = static_cast<size_t>(3) * kCrop * kCrop;
+        const size_t mask_elems = static_cast<size_t>(kCrop) * kCrop;
+        m_h_rgn_img.resize(img_elems);
+        m_h_rgn_pass1.resize(img_elems);
+        m_h_rgn_mask.resize(mask_elems);
+        m_rgn_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     if (m_rgn && m_rgn->is_loaded()) {
         return true;
     }
@@ -378,8 +430,14 @@ void PatchWiperRunner::unload_rgn() noexcept {
     m_d_rgn_active_idx.free();
     m_h_rgn_img.clear();
     m_h_rgn_img.shrink_to_fit();
+    m_h_rgn_pass1.clear();
+    m_h_rgn_pass1.shrink_to_fit();
     m_h_rgn_mask.clear();
     m_h_rgn_mask.shrink_to_fit();
+    if (m_ov_rgn) {
+        m_ov_rgn->unload();
+        m_ov_rgn.reset();
+    }
     if (m_rgn) {
         m_rgn->unload();
         m_rgn.reset();
@@ -387,6 +445,39 @@ void PatchWiperRunner::unload_rgn() noexcept {
 }
 
 bool PatchWiperRunner::run_wln_512(const cv::Mat& crop_rgb_512, cv::Mat& out_prob_512, QString* err) {
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (!m_ov_wln || !m_ov_wln->is_loaded()) {
+            if (err) {
+                *err = QStringLiteral("PatchWiper WLN (OpenVINO): engine is not loaded");
+            }
+            return false;
+        }
+
+        pack_rgb_u8_to_nchw_01(crop_rgb_512, m_h_wln_img);
+        if (!m_ov_wln->set_input_host_ptr(
+                "image",
+                ov_element_type_e::F32,
+                { 1, 3, kCrop, kCrop },
+                m_h_wln_img.data(),
+                err) ||
+            !m_ov_wln->infer(err)) {
+            return false;
+        }
+
+        OvTensorHandle prob_t = m_ov_wln->get_output_tensor("prob", err);
+        const size_t prob_bytes = static_cast<size_t>(kCrop) * static_cast<size_t>(kCrop) * sizeof(float);
+        if (!prob_t || !prob_t.data<const float>() || prob_t.byte_size() < prob_bytes) {
+            if (err && err->isEmpty()) {
+                *err = QStringLiteral("PatchWiper WLN (OpenVINO): invalid prob output tensor");
+            }
+            return false;
+        }
+
+        out_prob_512.create(kCrop, kCrop, CV_32FC1);
+        std::memcpy(out_prob_512.data, prob_t.data<const float>(), prob_bytes);
+        return true;
+    }
+
     if (!m_wln || !m_wln->is_loaded()) {
         if (err) {
             *err = QStringLiteral("PatchWiper WLN: engine is not loaded");
@@ -431,6 +522,68 @@ bool PatchWiperRunner::run_rgn_2pass_512(
         crop_rgb_512.copyTo(out_cleaned_rgb_512);
         return true;
     }
+
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (!m_ov_rgn || !m_ov_rgn->is_loaded()) {
+            if (err) {
+                *err = QStringLiteral("PatchWiper RGN (OpenVINO): engine is not loaded");
+            }
+            return false;
+        }
+
+        pack_rgb_u8_to_nchw_01(crop_rgb_512, m_h_rgn_img);
+
+        constexpr size_t kMaskElems = static_cast<size_t>(kCrop) * static_cast<size_t>(kCrop);
+        m_h_rgn_mask.resize(kMaskElems);
+        for (int y = 0; y < kCrop; ++y) {
+            const uint8_t* m_row = mask_u8_512.ptr<uint8_t>(y);
+            float* dst_row = m_h_rgn_mask.data() + static_cast<size_t>(y) * static_cast<size_t>(kCrop);
+            for (int x = 0; x < kCrop; ++x) {
+                dst_row[x] = (m_row[x] > 0) ? 1.0f : 0.0f;
+            }
+        }
+
+        const size_t img_bytes = m_h_rgn_img.size() * sizeof(float);
+        const std::vector<int64_t> idx_shape = { static_cast<int64_t>(active_idx.size()) };
+
+        // Pass 1: image (m_h_rgn_img) -> cleaned copied into separate m_h_rgn_pass1 (never alias input==output!).
+        if (!m_ov_rgn->set_input_host_ptr("image", ov_element_type_e::F32, { 1, 3, kCrop, kCrop }, m_h_rgn_img.data(), err) ||
+            !m_ov_rgn->set_input_host_ptr("mask", ov_element_type_e::F32, { 1, 1, kCrop, kCrop }, m_h_rgn_mask.data(), err) ||
+            !m_ov_rgn->set_input_host_ptr("active_idx", ov_element_type_e::I64, idx_shape, active_idx.data(), err) ||
+            !m_ov_rgn->infer(err)) {
+            return false;
+        }
+
+        OvTensorHandle out1 = m_ov_rgn->get_output_tensor("cleaned", err);
+        if (!out1 || !out1.data<const float>() || out1.byte_size() < img_bytes) {
+            if (err && err->isEmpty()) {
+                *err = QStringLiteral("PatchWiper RGN (OpenVINO): invalid Pass 1 cleaned output tensor");
+            }
+            return false;
+        }
+        m_h_rgn_pass1.resize(m_h_rgn_img.size());
+        std::memcpy(m_h_rgn_pass1.data(), out1.data<const float>(), img_bytes);
+
+        // Pass 2: image (m_h_rgn_pass1) -> cleaned copied into m_h_rgn_img with same mask & active_idx.
+        if (!m_ov_rgn->set_input_host_ptr("image", ov_element_type_e::F32, { 1, 3, kCrop, kCrop }, m_h_rgn_pass1.data(), err) ||
+            !m_ov_rgn->set_input_host_ptr("mask", ov_element_type_e::F32, { 1, 1, kCrop, kCrop }, m_h_rgn_mask.data(), err) ||
+            !m_ov_rgn->set_input_host_ptr("active_idx", ov_element_type_e::I64, idx_shape, active_idx.data(), err) ||
+            !m_ov_rgn->infer(err)) {
+            return false;
+        }
+
+        OvTensorHandle out2 = m_ov_rgn->get_output_tensor("cleaned", err);
+        if (!out2 || !out2.data<const float>() || out2.byte_size() < img_bytes) {
+            if (err && err->isEmpty()) {
+                *err = QStringLiteral("PatchWiper RGN (OpenVINO): invalid Pass 2 cleaned output tensor");
+            }
+            return false;
+        }
+        std::memcpy(m_h_rgn_img.data(), out2.data<const float>(), img_bytes);
+        unpack_nchw_01_to_rgb_u8(m_h_rgn_img, crop_rgb_512, out_cleaned_rgb_512);
+        return true;
+    }
+
     if (!m_rgn || !m_rgn->is_loaded()) {
         if (err) {
             *err = QStringLiteral("PatchWiper RGN: engine is not loaded");

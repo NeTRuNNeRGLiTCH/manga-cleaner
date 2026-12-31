@@ -2860,6 +2860,7 @@ void settings_dialog::build_ui(int initial_tab) {
             == QMessageBox::Yes) {
             config_mgr::instance().reset_to_defaults();
             theme_manager::instance().set_theme(config_mgr::instance().get_settings().theme_id);
+            if (m_backend) m_backend->apply_hardware_settings();
             reload_all_controls();
             emit shortcuts_changed();
             emit settings_applied();
@@ -3077,7 +3078,7 @@ QWidget* settings_dialog::create_models_page() {
     hwl->setContentsMargins(16, 12, 16, 12);
     hwl->setSpacing(8);
 
-    auto add_spec = [&](const QString& k, const QString& v) {
+    auto add_spec = [&](const QString& k, const QString& v) -> QLabel* {
         auto* r = new QHBoxLayout();
         auto* kl = new QLabel(k, hw); kl->setObjectName("SetMuted");
         auto* vl = new QLabel(v, hw); vl->setObjectName("SetMonoVal");
@@ -3085,9 +3086,11 @@ QWidget* settings_dialog::create_models_page() {
         r->addStretch();
         r->addWidget(vl);
         hwl->addLayout(r);
+        return vl;
     };
     add_spec("Detected GPU", gpu.name);
     add_spec("Dedicated VRAM", gpu.get_vram_string());
+    m_lbl_active_runtime = add_spec("Active Runtime", QStringLiteral("Detecting..."));
 
     hwl->addWidget(make_divider(hw));
 
@@ -3099,35 +3102,47 @@ QWidget* settings_dialog::create_models_page() {
     m_combo_vendor->addItems({
         "NVIDIA (TensorRT-RTX)",
         "AMD (Coming Soon)",
-        "Intel (GPU / iGPU / CPU)"
+        "Intel / CPU (OpenVINO)"
     });
-    m_combo_vendor->setCurrentIndex(std::clamp(s.gpu_vendor, 0, 2));
+    const int init_vendor = (m_backend && m_backend->status().is_openvino)
+        ? 2
+        : std::clamp(s.gpu_vendor, 0, 2);
+    m_combo_vendor->setCurrentIndex(init_vendor);
     m_combo_vendor->setFixedWidth(232);
     connect(m_combo_vendor, &QComboBox::currentIndexChanged, this, [this](int idx) {
         AppSettings st = config_mgr::instance().get_settings();
-        st.gpu_vendor = idx;
+        st.gpu_vendor = std::clamp(idx, 0, 2);
         config_mgr::instance().update_settings(st);
+        if (m_backend) m_backend->apply_hardware_settings();
         update_intel_visibility();
+        refresh_model_status(true);
         emit settings_applied();
     });
     vrow->addWidget(vl, 1);
     vrow->addWidget(m_combo_vendor);
     hwl->addLayout(vrow);
 
-    // Secondary Intel Device row (visible only when Intel is selected)
+    // Secondary OpenVINO Device row (visible only when Intel / CPU OpenVINO is selected)
     m_intel_device_row = new QWidget(hw);
     auto* irow = new QHBoxLayout(m_intel_device_row);
     irow->setContentsMargins(0, 0, 0, 0);
-    auto* il = new QLabel("Intel Device", m_intel_device_row);
+    auto* il = new QLabel("OpenVINO Device", m_intel_device_row);
     il->setObjectName("SetRowTitle");
     m_combo_intel_device = new QComboBox(m_intel_device_row);
-    m_combo_intel_device->addItems({ "GPU", "iGPU", "CPU" });
+    m_combo_intel_device->addItems({
+        "Auto GPU (Arc / iGPU)",
+        "Intel iGPU",
+        "CPU (Intel / AMD AVX2)"
+    });
     m_combo_intel_device->setCurrentIndex(std::clamp(s.intel_device, 0, 2));
     m_combo_intel_device->setFixedWidth(232);
     connect(m_combo_intel_device, &QComboBox::currentIndexChanged, this, [this](int idx) {
         AppSettings st = config_mgr::instance().get_settings();
-        st.intel_device = idx;
+        st.intel_device = std::clamp(idx, 0, 2);
         config_mgr::instance().update_settings(st);
+        if (m_backend) m_backend->apply_hardware_settings();
+        update_intel_visibility();
+        refresh_model_status(true);
         emit settings_applied();
     });
     irow->addWidget(il, 1);
@@ -3166,11 +3181,20 @@ QWidget* settings_dialog::create_models_page() {
         connect(&wiz, &model_setup_dialog::download_requested, this, &settings_dialog::download_models_requested);
         if (wiz.exec() == QDialog::Accepted) {
             const AppSettings st = config_mgr::instance().get_settings();
+            if (m_combo_vendor) {
+                const QSignalBlocker blk(m_combo_vendor);
+                m_combo_vendor->setCurrentIndex(std::clamp(st.gpu_vendor, 0, 2));
+            }
+            if (m_combo_intel_device) {
+                const QSignalBlocker blk(m_combo_intel_device);
+                m_combo_intel_device->setCurrentIndex(std::clamp(st.intel_device, 0, 2));
+            }
             if (m_combo_model_pack) {
                 const QSignalBlocker blk(m_combo_model_pack);
                 const int pi = m_combo_model_pack->findData(std::clamp(st.selected_model_pack, 1, 3));
                 if (pi >= 0) m_combo_model_pack->setCurrentIndex(pi);
             }
+            update_intel_visibility();
             refresh_model_status(true);
             emit settings_applied();
         }
@@ -3189,17 +3213,13 @@ QWidget* settings_dialog::create_models_page() {
     m_lbl_models_summary = new QLabel("0 of 10 models found", hw);
     m_lbl_models_summary->setObjectName("SetMuted");
 
-    auto* btn_download = new QPushButton("Download Models", hw);
-    btn_download->setObjectName("SetGhostBtn");
-    btn_download->setFixedHeight(30);
-    btn_download->setCursor(Qt::PointingHandCursor);
-    const DetectedGpuArch initial_arch = model_setup_dialog::detect_gpu_and_models_dir(m_backend);
-    btn_download->setToolTip(initial_arch.supported_nvidia && !initial_arch.sm_folder.isEmpty() && !initial_arch.models_dir.isEmpty()
-        ? QString("Download %1 engines automatically in the background from Hugging Face").arg(initial_arch.arch_label)
-        : model_setup_dialog::huggingface_download_url(initial_arch.sm_folder));
-    connect(btn_download, &QPushButton::clicked, this, [this]() {
+    m_btn_download_models = new QPushButton("Download Models", hw);
+    m_btn_download_models->setObjectName("SetGhostBtn");
+    m_btn_download_models->setFixedHeight(30);
+    m_btn_download_models->setCursor(Qt::PointingHandCursor);
+    connect(m_btn_download_models, &QPushButton::clicked, this, [this]() {
         const DetectedGpuArch arch = model_setup_dialog::detect_gpu_and_models_dir(m_backend);
-        if (arch.supported_nvidia && !arch.sm_folder.isEmpty() && !arch.models_dir.isEmpty()) {
+        if (arch.can_download()) {
             int active_pack = std::clamp(config_mgr::instance().get_settings().selected_model_pack, 1, 3);
             if (m_combo_model_pack && m_combo_model_pack->currentIndex() >= 0) {
                 active_pack = std::clamp(m_combo_model_pack->currentData().toInt(), 1, 3);
@@ -3218,7 +3238,7 @@ QWidget* settings_dialog::create_models_page() {
         refresh_model_status(true);
     });
     scan_row->addWidget(m_lbl_models_summary, 1);
-    scan_row->addWidget(btn_download);
+    scan_row->addWidget(m_btn_download_models);
     scan_row->addWidget(btn_scan);
     hwl->addLayout(scan_row);
 
@@ -3258,6 +3278,36 @@ void settings_dialog::refresh_model_status(bool run_scan) {
         st_ptr = &st;
     }
 
+    const DetectedGpuArch arch = model_setup_dialog::detect_gpu_and_models_dir(m_backend);
+
+    if (m_lbl_active_runtime) {
+        const QString dot = QString(QChar(0x00B7));
+        QString rt_text;
+        if (!arch.supported_nvidia && !arch.is_openvino) {
+            rt_text = arch.arch_label;
+        }
+        else if (m_backend && !st.runtime_name.trimmed().isEmpty() && (st.is_openvino == arch.is_openvino)) {
+            const QString rt = st.runtime_name.trimmed();
+            const QString dev = st.active_device_name.trimmed();
+            rt_text = QString("%1 %2 %3").arg(rt, dot, dev.isEmpty() ? arch.gpu_name : dev);
+        }
+        else if (arch.is_openvino) {
+            rt_text = QString("OpenVINO %1 %2").arg(dot, arch.gpu_name);
+        }
+        else {
+            rt_text = QString("TensorRT-RTX %1 %2").arg(dot, arch.gpu_name);
+        }
+        m_lbl_active_runtime->setText(rt_text);
+        m_lbl_active_runtime->setToolTip(rt_text);
+    }
+
+    if (m_btn_download_models) {
+        m_btn_download_models->setToolTip(arch.can_download()
+            ? QString("Download %1 %2 automatically in the background from Hugging Face")
+                  .arg(arch.arch_label, arch.is_openvino ? QStringLiteral("models") : QStringLiteral("engines"))
+            : model_setup_dialog::huggingface_download_url(arch.sm_folder));
+    }
+
     // Clear existing rows cleanly
     while (QLayoutItem* item = m_models_list_layout->takeAt(0)) {
         if (QWidget* w = item->widget()) w->deleteLater();
@@ -3271,17 +3321,17 @@ void settings_dialog::refresh_model_status(bool run_scan) {
     };
     QVector<DisplayModelRow> rows;
 
-    // Prefer all 10 individual slots directly from m_backend->status().models when available;
-    // otherwise fall back cleanly to the canonical 10-model catalog scanned against assets/<sm>/.
-    if (m_backend && st.models.size() >= 10) {
+    // Prefer all 10 individual slots directly from m_backend->status().models when matching
+    // the active backend; otherwise fall back cleanly to the canonical 10-model catalog scanned on disk.
+    if (m_backend && st.models.size() >= 10 && (st.is_openvino == arch.is_openvino)
+        && (arch.supported_nvidia || arch.is_openvino)) {
         rows.reserve(static_cast<int>(st.models.size()));
         for (const ModelSlotInfo& m : st.models) {
             rows.push_back({ m.role, m.description, m.available });
         }
     }
     else {
-        const DetectedGpuArch arch = model_setup_dialog::detect_gpu_and_models_dir(m_backend);
-        const auto& catalog = model_setup_dialog::model_catalog();
+        const auto& catalog = model_setup_dialog::catalog_for_folder(arch.sm_folder);
         rows.reserve(catalog.size());
         for (const ModelCatalogEntry& e : catalog) {
             const bool found = model_setup_dialog::is_model_available(e, arch, st_ptr);
@@ -3824,7 +3874,10 @@ void settings_dialog::reload_all_controls() {
 
     if (m_combo_vendor) {
         const QSignalBlocker b(m_combo_vendor);
-        m_combo_vendor->setCurrentIndex(std::clamp(s.gpu_vendor, 0, 2));
+        const int init_vendor = (m_backend && m_backend->status().is_openvino)
+            ? 2
+            : std::clamp(s.gpu_vendor, 0, 2);
+        m_combo_vendor->setCurrentIndex(init_vendor);
     }
     if (m_combo_intel_device) {
         const QSignalBlocker b(m_combo_intel_device);
@@ -3836,6 +3889,7 @@ void settings_dialog::reload_all_controls() {
         if (pi >= 0) m_combo_model_pack->setCurrentIndex(pi);
     }
     update_intel_visibility();
+    refresh_model_status(false);
 
     const bool include_sfx = s.clean_sfx && s.sfx_mode > 0;
     m_last_active_sfx_mode = (s.sfx_mode == 1) ? 1 : 2;

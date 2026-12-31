@@ -17,7 +17,7 @@ struct BackendStatus;
 struct ModelCatalogEntry {
     QString id;           // Machine identifier matching manifest / backend slot
     QString role;         // Human-facing role label
-    QString filename;     // Engine filename inside assets/<sm>/
+    QString filename;     // Engine/model filename inside assets/<sm>/ or assets/models_openvino/
     double size_mib = 0.0;
     int min_pack = 3;     // 1 = Cleaning (4), 2 = Detecting & Cleaning (8), 3 = Full Scanlation (10)
 };
@@ -25,16 +25,21 @@ struct ModelCatalogEntry {
 struct DetectedGpuArch {
     QString gpu_name;
     QString vram_text;
-    QString compute_cap;  // e.g. "SM 8.9"
-    QString arch_label;   // e.g. "SM 8.9 Ada"
-    QString sm_folder;    // e.g. "sm89_ada" (empty if unsupported/CPU)
-    QString models_dir;   // Resolved absolute path to assets/<sm_folder>
+    QString compute_cap;  // e.g. "SM 8.9" or "OpenVINO"
+    QString arch_label;   // e.g. "SM 8.9 Ada" or "OpenVINO · Intel GPU"
+    QString sm_folder;    // e.g. "sm89_ada" or "openvino" (empty if unsupported)
+    QString models_dir;   // Resolved absolute path to assets/<sm_folder> or OpenVINO folder
     bool supported_nvidia = false;
+    bool is_openvino = false;
+
+    bool can_download() const {
+        return (supported_nvidia || is_openvino) && !sm_folder.isEmpty() && !models_dir.isEmpty();
+    }
 };
 
 // First-run Model Pack Setup Wizard & Missing-Models Startup Alert.
-// Keeps zero TensorRT / CUDA header dependencies by inspecting ai_backend::status()
-// and scanning assets/<sm>/ directly on disk.
+// Supports both NVIDIA TensorRT-RTX and OpenVINO (Intel GPU / iGPU / CPU) while
+// keeping zero TensorRT / CUDA / OpenVINO header dependencies.
 class model_setup_dialog : public QDialog {
     Q_OBJECT
 
@@ -51,6 +56,8 @@ public:
     QString models_dir() const { return m_arch.models_dir; }
 
     static const QVector<ModelCatalogEntry>& model_catalog();
+    static const QVector<ModelCatalogEntry>& openvino_model_catalog();
+    static const QVector<ModelCatalogEntry>& catalog_for_folder(const QString& folder);
     static QString pack_display_name(int pack_id);
     static QString huggingface_repo_url();
     static QString huggingface_download_url(const QString& sm_folder);
@@ -89,6 +96,8 @@ private:
     QStackedWidget* m_stack = nullptr;
 
     // Setup page widgets
+    QLabel* m_lbl_setup_subtitle = nullptr;
+    QLabel* m_lbl_hw_kicker = nullptr;
     QLabel* m_lbl_gpu_name = nullptr;
     QLabel* m_lbl_gpu_vram = nullptr;
     QLabel* m_lbl_arch_pill = nullptr;
@@ -100,6 +109,7 @@ private:
         int pack_id = 1;
         QPushButton* card = nullptr;
         QLabel* radio_dot = nullptr;
+        QLabel* meta_label = nullptr;
         QLabel* status_pill = nullptr;
         bool all_found = false;
     };

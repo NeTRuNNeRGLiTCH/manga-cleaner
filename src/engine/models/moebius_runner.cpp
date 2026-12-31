@@ -217,6 +217,25 @@ bool MoebiusRunner::is_loaded() const noexcept {
 }
 
 bool MoebiusRunner::load_vae_encoder(QString* err) {
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (m_ov_vae_encoder && m_ov_vae_encoder->is_loaded()) {
+            return true;
+        }
+        m_ov_vae_encoder = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("moebius_vae_encoder"),
+            QStringLiteral("vae_encoder.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_vae_encoder || !m_ov_vae_encoder->is_loaded()) {
+            m_ov_vae_encoder.reset();
+            return false;
+        }
+        m_host_vae_in.resize(kImgElems);
+        m_host_vae_out.resize(kLatentElems);
+        m_vae_enc_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     if (m_vae_encoder && m_vae_encoder->is_loaded()) {
         return true;
     }
@@ -271,6 +290,27 @@ bool MoebiusRunner::load_vae_encoder(QString* err) {
 }
 
 bool MoebiusRunner::load_unet(QString* err) {
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (m_ov_unet && m_ov_unet->is_loaded()) {
+            return true;
+        }
+        m_ov_unet = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("moebius_unet"),
+            QStringLiteral("moebius_unet.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_unet || !m_ov_unet->is_loaded()) {
+            m_ov_unet.reset();
+            return false;
+        }
+        m_host_unet_sample.resize(kUnetSampleElems);
+        m_host_eps_uncond.resize(kLatentElems);
+        m_host_eps_cond.resize(kLatentElems);
+        m_host_noisy.resize(kLatentElems);
+        m_unet_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     if (m_unet && m_unet->is_loaded()) {
         return true;
     }
@@ -351,6 +391,24 @@ bool MoebiusRunner::load_unet(QString* err) {
 }
 
 bool MoebiusRunner::load_vae_decoder(QString* err) {
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (m_ov_vae_decoder && m_ov_vae_decoder->is_loaded()) {
+            return true;
+        }
+        m_ov_vae_decoder = OpenVinoRuntime::instance().load_engine(
+            QStringLiteral("moebius_vae_decoder"),
+            QStringLiteral("vae_decoder.xml"),
+            OvModelRole::DefaultCNN,
+            err);
+        if (!m_ov_vae_decoder || !m_ov_vae_decoder->is_loaded()) {
+            m_ov_vae_decoder.reset();
+            return false;
+        }
+        m_host_dec_out.resize(kImgElems);
+        m_vae_dec_loaded.store(true, std::memory_order_release);
+        return true;
+    }
+
     if (m_vae_decoder && m_vae_decoder->is_loaded()) {
         return true;
     }
@@ -404,6 +462,10 @@ bool MoebiusRunner::load_vae_decoder(QString* err) {
 
 void MoebiusRunner::unload_vae_encoder() noexcept {
     m_vae_enc_loaded.store(false, std::memory_order_release);
+    if (m_ov_vae_encoder) {
+        m_ov_vae_encoder->unload();
+        m_ov_vae_encoder.reset();
+    }
     // Free GPU I/O buffers before TrtEngine::unload() so trim_vram_pool() reclaims everything.
     m_gpu_vae_in.free();
     m_gpu_vae_latents.free();
@@ -416,6 +478,10 @@ void MoebiusRunner::unload_vae_encoder() noexcept {
 
 void MoebiusRunner::unload_unet() noexcept {
     m_unet_loaded.store(false, std::memory_order_release);
+    if (m_ov_unet) {
+        m_ov_unet->unload();
+        m_ov_unet.reset();
+    }
     m_gpu_unet_sample.free();
     m_gpu_timestep.free();
     m_gpu_tokens.free();
@@ -429,6 +495,10 @@ void MoebiusRunner::unload_unet() noexcept {
 
 void MoebiusRunner::unload_vae_decoder() noexcept {
     m_vae_dec_loaded.store(false, std::memory_order_release);
+    if (m_ov_vae_decoder) {
+        m_ov_vae_decoder->unload();
+        m_ov_vae_decoder.reset();
+    }
     m_gpu_dec_in.free();
     m_gpu_dec_out.free();
     if (m_vae_decoder) {
@@ -441,14 +511,27 @@ void MoebiusRunner::unload_vae_decoder() noexcept {
 bool MoebiusRunner::load(bool use_jit_cache, QString* err) {
     m_use_jit_cache = use_jit_cache;
 
-    auto& rt = TrtRtxRuntime::instance();
-    if (!rt.has_model_file("vae_encoder.trt") ||
-        !rt.has_model_file("moebius_unet.trt") ||
-        !rt.has_model_file("vae_decoder.trt")) {
-        const QString msg = "MoebiusRunner: missing one or more Moebius .trt engines (vae_encoder, moebius_unet, vae_decoder)";
-        LOG_ERROR(msg);
-        if (err) *err = msg;
-        return false;
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        const auto& ov = OpenVinoRuntime::instance();
+        if (!ov.has_model_pair(QStringLiteral("vae_encoder.xml")) ||
+            !ov.has_model_pair(QStringLiteral("moebius_unet.xml")) ||
+            !ov.has_model_pair(QStringLiteral("vae_decoder.xml"))) {
+            const QString msg = "MoebiusRunner (OpenVINO): missing one or more Moebius IR models (vae_encoder, moebius_unet, vae_decoder)";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
+    }
+    else {
+        auto& rt = TrtRtxRuntime::instance();
+        if (!rt.has_model_file("vae_encoder.trt") ||
+            !rt.has_model_file("moebius_unet.trt") ||
+            !rt.has_model_file("vae_decoder.trt")) {
+            const QString msg = "MoebiusRunner: missing one or more Moebius .trt engines (vae_encoder, moebius_unet, vae_decoder)";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
     }
 
     // Always enforce staged sub-engine loading so vae_encoder, moebius_unet, and vae_decoder
@@ -491,9 +574,18 @@ bool MoebiusRunner::encode_image_and_masked(
     std::vector<uint16_t>& out_mask64_fp16,
     QString* err)
 {
-    if (!m_vae_encoder || !m_vae_encoder->is_loaded()) {
-        if (err) *err = "MoebiusRunner: vae_encoder is not loaded";
-        return false;
+    const bool use_ov = (m_backend_kind == InferenceBackendKind::OpenVino);
+    if (use_ov) {
+        if (!m_ov_vae_encoder || !m_ov_vae_encoder->is_loaded()) {
+            if (err) *err = "MoebiusRunner (OpenVINO): vae_encoder is not loaded";
+            return false;
+        }
+    }
+    else {
+        if (!m_vae_encoder || !m_vae_encoder->is_loaded()) {
+            if (err) *err = "MoebiusRunner: vae_encoder is not loaded";
+            return false;
+        }
     }
 
     // 1. Pack img_f = (crop_rgb / 255.0) * 2.0 - 1.0 as NCHW FP16 and run B=1 vae_encoder.
@@ -513,18 +605,40 @@ bool MoebiusRunner::encode_image_and_masked(
         }
     }
 
-    cudaStream_t stream = m_vae_encoder->stream();
-    if (!m_gpu_vae_in.upload_async(m_host_vae_in.data(), kImgElems * sizeof(uint16_t), stream) ||
-        !m_vae_encoder->enqueue() ||
-        !m_gpu_vae_latents.download_async(m_host_vae_out.data(), kLatentElems * sizeof(uint16_t), stream) ||
-        !m_vae_encoder->sync()) {
-        const QString msg = "MoebiusRunner: vae_encoder pass 1 (img_f) failed";
-        LOG_ERROR(msg);
-        if (err) *err = msg;
-        return false;
+    if (use_ov) {
+        if (!m_ov_vae_encoder->set_input_host_ptr(
+                "sample",
+                ov_element_type_e::F16,
+                { 1, 3, kTileSize, kTileSize },
+                m_host_vae_in.data(),
+                err) ||
+            !m_ov_vae_encoder->infer(err)) {
+            return false;
+        }
+        OvTensorHandle lat_t = m_ov_vae_encoder->get_output_tensor("latents", err);
+        const size_t lat_bytes = kLatentElems * sizeof(uint16_t);
+        if (!lat_t || !lat_t.data<const uint16_t>() || lat_t.byte_size() < lat_bytes) {
+            if (err && err->isEmpty()) {
+                *err = "MoebiusRunner (OpenVINO): invalid vae_encoder pass 1 latents tensor";
+            }
+            return false;
+        }
+        std::memcpy(m_host_vae_out.data(), lat_t.data<const uint16_t>(), lat_bytes);
+    }
+    else {
+        cudaStream_t stream = m_vae_encoder->stream();
+        if (!m_gpu_vae_in.upload_async(m_host_vae_in.data(), kImgElems * sizeof(uint16_t), stream) ||
+            !m_vae_encoder->enqueue() ||
+            !m_gpu_vae_latents.download_async(m_host_vae_out.data(), kLatentElems * sizeof(uint16_t), stream) ||
+            !m_vae_encoder->sync()) {
+            const QString msg = "MoebiusRunner: vae_encoder pass 1 (img_f) failed";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
     }
 
-    // Convert original latents to FP32 for DDIM scheduler math (0.13025 is ALREADY baked into vae_encoder.trt!).
+    // Convert original latents to FP32 for DDIM scheduler math (0.13025 is ALREADY baked into vae_encoder!).
     out_latents_fp32.resize(kLatentElems);
     for (size_t i = 0; i < kLatentElems; ++i) {
         out_latents_fp32[i] = half_to_float(m_host_vae_out[i]);
@@ -545,14 +659,37 @@ bool MoebiusRunner::encode_image_and_masked(
         }
     }
 
-    if (!m_gpu_vae_in.upload_async(m_host_vae_in.data(), kImgElems * sizeof(uint16_t), stream) ||
-        !m_vae_encoder->enqueue() ||
-        !m_gpu_vae_latents.download_async(m_host_vae_out.data(), kLatentElems * sizeof(uint16_t), stream) ||
-        !m_vae_encoder->sync()) {
-        const QString msg = "MoebiusRunner: vae_encoder pass 2 (masked_img) failed";
-        LOG_ERROR(msg);
-        if (err) *err = msg;
-        return false;
+    if (use_ov) {
+        if (!m_ov_vae_encoder->set_input_host_ptr(
+                "sample",
+                ov_element_type_e::F16,
+                { 1, 3, kTileSize, kTileSize },
+                m_host_vae_in.data(),
+                err) ||
+            !m_ov_vae_encoder->infer(err)) {
+            return false;
+        }
+        OvTensorHandle lat_t = m_ov_vae_encoder->get_output_tensor("latents", err);
+        const size_t lat_bytes = kLatentElems * sizeof(uint16_t);
+        if (!lat_t || !lat_t.data<const uint16_t>() || lat_t.byte_size() < lat_bytes) {
+            if (err && err->isEmpty()) {
+                *err = "MoebiusRunner (OpenVINO): invalid vae_encoder pass 2 latents tensor";
+            }
+            return false;
+        }
+        std::memcpy(m_host_vae_out.data(), lat_t.data<const uint16_t>(), lat_bytes);
+    }
+    else {
+        cudaStream_t stream = m_vae_encoder->stream();
+        if (!m_gpu_vae_in.upload_async(m_host_vae_in.data(), kImgElems * sizeof(uint16_t), stream) ||
+            !m_vae_encoder->enqueue() ||
+            !m_gpu_vae_latents.download_async(m_host_vae_out.data(), kLatentElems * sizeof(uint16_t), stream) ||
+            !m_vae_encoder->sync()) {
+            const QString msg = "MoebiusRunner: vae_encoder pass 2 (masked_img) failed";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
     }
 
     out_masked_latents_fp16 = m_host_vae_out;
@@ -592,9 +729,18 @@ bool MoebiusRunner::denoise_latents(
     const std::function<void(int, int)>& on_step,
     QString* err)
 {
-    if (!m_unet || !m_unet->is_loaded()) {
-        if (err) *err = "MoebiusRunner: moebius_unet is not loaded";
-        return false;
+    const bool use_ov = (m_backend_kind == InferenceBackendKind::OpenVino);
+    if (use_ov) {
+        if (!m_ov_unet || !m_ov_unet->is_loaded()) {
+            if (err) *err = "MoebiusRunner (OpenVINO): moebius_unet is not loaded";
+            return false;
+        }
+    }
+    else {
+        if (!m_unet || !m_unet->is_loaded()) {
+            if (err) *err = "MoebiusRunner: moebius_unet is not loaded";
+            return false;
+        }
     }
 
     // Build exact DDIM leading timestep schedule (strength = 0.99 skips index 0 -> num_steps - 1 active steps).
@@ -657,7 +803,7 @@ bool MoebiusRunner::denoise_latents(
         masked_latents_fp16.data(),
         kLatentElems * sizeof(uint16_t));
 
-    cudaStream_t stream = m_unet->stream();
+    cudaStream_t stream = use_ov ? nullptr : m_unet->stream();
     const int total_steps = static_cast<int>(active_timesteps.size());
 
     for (int si = 0; si < total_steps; ++si) {
@@ -674,20 +820,54 @@ bool MoebiusRunner::denoise_latents(
             m_host_unet_sample[i] = float_to_half(m_host_noisy[i]);
         }
 
-        // Queue BOTH B=1 CFG passes (uncond -> cond) on the same FIFO stream with a single sync!
-        if (!m_gpu_unet_sample.upload_async(m_host_unet_sample.data(), kUnetSampleElems * sizeof(uint16_t), stream) ||
-            !m_gpu_timestep.upload_async(&t64, sizeof(int64_t), stream) ||
-            !m_gpu_tokens.upload_async(kUncondTokens, sizeof(kUncondTokens), stream) ||
-            !m_unet->enqueue() ||
-            !m_gpu_noise_pred.download_async(m_host_eps_uncond.data(), kLatentElems * sizeof(uint16_t), stream) ||
-            !m_gpu_tokens.upload_async(kCondTokens, sizeof(kCondTokens), stream) ||
-            !m_unet->enqueue() ||
-            !m_gpu_noise_pred.download_async(m_host_eps_cond.data(), kLatentElems * sizeof(uint16_t), stream) ||
-            !m_unet->sync()) {
-            const QString msg = QString("MoebiusRunner: UNet DDIM step %1 (t=%2) failed").arg(si).arg(t);
-            LOG_ERROR(msg);
-            if (err) *err = msg;
-            return false;
+        if (use_ov) {
+            const size_t lat_bytes = kLatentElems * sizeof(uint16_t);
+            // Pass 1: unconditional [10..19]
+            if (!m_ov_unet->set_input_host_ptr("sample", ov_element_type_e::F16, { 1, 9, kLatentSize, kLatentSize }, m_host_unet_sample.data(), err) ||
+                !m_ov_unet->set_input_host_ptr("timestep", ov_element_type_e::I64, { 1 }, &t64, err) ||
+                !m_ov_unet->set_input_host_ptr("category_tokens", ov_element_type_e::I64, { 1, 10 }, kUncondTokens, err) ||
+                !m_ov_unet->infer(err)) {
+                return false;
+            }
+            OvTensorHandle np_u = m_ov_unet->get_output_tensor("noise_pred", err);
+            if (!np_u || !np_u.data<const uint16_t>() || np_u.byte_size() < lat_bytes) {
+                if (err && err->isEmpty()) {
+                    *err = QString("MoebiusRunner (OpenVINO): invalid uncond noise_pred at step %1").arg(si);
+                }
+                return false;
+            }
+            std::memcpy(m_host_eps_uncond.data(), np_u.data<const uint16_t>(), lat_bytes);
+
+            // Pass 2: conditional [0..9] (reuses bound sample & timestep tensors)
+            if (!m_ov_unet->set_input_host_ptr("category_tokens", ov_element_type_e::I64, { 1, 10 }, kCondTokens, err) ||
+                !m_ov_unet->infer(err)) {
+                return false;
+            }
+            OvTensorHandle np_c = m_ov_unet->get_output_tensor("noise_pred", err);
+            if (!np_c || !np_c.data<const uint16_t>() || np_c.byte_size() < lat_bytes) {
+                if (err && err->isEmpty()) {
+                    *err = QString("MoebiusRunner (OpenVINO): invalid cond noise_pred at step %1").arg(si);
+                }
+                return false;
+            }
+            std::memcpy(m_host_eps_cond.data(), np_c.data<const uint16_t>(), lat_bytes);
+        }
+        else {
+            // Queue BOTH B=1 CFG passes (uncond -> cond) on the same FIFO stream with a single sync!
+            if (!m_gpu_unet_sample.upload_async(m_host_unet_sample.data(), kUnetSampleElems * sizeof(uint16_t), stream) ||
+                !m_gpu_timestep.upload_async(&t64, sizeof(int64_t), stream) ||
+                !m_gpu_tokens.upload_async(kUncondTokens, sizeof(kUncondTokens), stream) ||
+                !m_unet->enqueue() ||
+                !m_gpu_noise_pred.download_async(m_host_eps_uncond.data(), kLatentElems * sizeof(uint16_t), stream) ||
+                !m_gpu_tokens.upload_async(kCondTokens, sizeof(kCondTokens), stream) ||
+                !m_unet->enqueue() ||
+                !m_gpu_noise_pred.download_async(m_host_eps_cond.data(), kLatentElems * sizeof(uint16_t), stream) ||
+                !m_unet->sync()) {
+                const QString msg = QString("MoebiusRunner: UNet DDIM step %1 (t=%2) failed").arg(si).arg(t);
+                LOG_ERROR(msg);
+                if (err) *err = msg;
+                return false;
+            }
         }
 
         // Exact CFG (guidance_scale = 2.0) + DDIM update (clip_sample = false, eta = 0) in FP32.
@@ -730,21 +910,47 @@ bool MoebiusRunner::decode_latents(
     cv::Mat& out_rgb_512,
     QString* err)
 {
-    if (!m_vae_decoder || !m_vae_decoder->is_loaded()) {
-        if (err) *err = "MoebiusRunner: vae_decoder is not loaded";
-        return false;
+    // DO NOT divide by 0.13025 (already baked inside vae_decoder!).
+    if (m_backend_kind == InferenceBackendKind::OpenVino) {
+        if (!m_ov_vae_decoder || !m_ov_vae_decoder->is_loaded()) {
+            if (err) *err = "MoebiusRunner (OpenVINO): vae_decoder is not loaded";
+            return false;
+        }
+        if (!m_ov_vae_decoder->set_input_host_ptr(
+                "latents",
+                ov_element_type_e::F16,
+                { 1, 4, kLatentSize, kLatentSize },
+                final_latents_fp16.data(),
+                err) ||
+            !m_ov_vae_decoder->infer(err)) {
+            return false;
+        }
+        OvTensorHandle dec_t = m_ov_vae_decoder->get_output_tensor("sample", err);
+        const size_t img_bytes = kImgElems * sizeof(uint16_t);
+        if (!dec_t || !dec_t.data<const uint16_t>() || dec_t.byte_size() < img_bytes) {
+            if (err && err->isEmpty()) {
+                *err = "MoebiusRunner (OpenVINO): invalid vae_decoder sample output tensor";
+            }
+            return false;
+        }
+        std::memcpy(m_host_dec_out.data(), dec_t.data<const uint16_t>(), img_bytes);
     }
+    else {
+        if (!m_vae_decoder || !m_vae_decoder->is_loaded()) {
+            if (err) *err = "MoebiusRunner: vae_decoder is not loaded";
+            return false;
+        }
 
-    // DO NOT divide by 0.13025 (already baked inside vae_decoder.trt!).
-    cudaStream_t stream = m_vae_decoder->stream();
-    if (!m_gpu_dec_in.upload_async(final_latents_fp16.data(), kLatentElems * sizeof(uint16_t), stream) ||
-        !m_vae_decoder->enqueue() ||
-        !m_gpu_dec_out.download_async(m_host_dec_out.data(), kImgElems * sizeof(uint16_t), stream) ||
-        !m_vae_decoder->sync()) {
-        const QString msg = "MoebiusRunner: vae_decoder execution failed";
-        LOG_ERROR(msg);
-        if (err) *err = msg;
-        return false;
+        cudaStream_t stream = m_vae_decoder->stream();
+        if (!m_gpu_dec_in.upload_async(final_latents_fp16.data(), kLatentElems * sizeof(uint16_t), stream) ||
+            !m_vae_decoder->enqueue() ||
+            !m_gpu_dec_out.download_async(m_host_dec_out.data(), kImgElems * sizeof(uint16_t), stream) ||
+            !m_vae_decoder->sync()) {
+            const QString msg = "MoebiusRunner: vae_decoder execution failed";
+            LOG_ERROR(msg);
+            if (err) *err = msg;
+            return false;
+        }
     }
 
     out_rgb_512.create(kTileSize, kTileSize, CV_8UC3);
