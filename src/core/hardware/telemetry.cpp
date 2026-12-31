@@ -27,6 +27,7 @@ telemetry::~telemetry() {
 
 void telemetry::start(int interval_ms) {
     if (!ticker->isActive()) {
+        on_tick();
         ticker->start(interval_ms);
         LOG_INFO("Hardware telemetry heartbeat started.");
     }

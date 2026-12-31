@@ -39,7 +39,7 @@ void Logger::init(const QString& app_root_dir) {
 
     // Hardware banner (kept at INFO level so debug console mirrors stay intact):
     // the file writer filters INFO out, but these lines must survive it.
-    push_log(LogLevel::INFO, "=== AXIS STUDIO v4.0.0 TITANIUM ENGINE STARTED ===", __FILE__, __LINE__);
+    push_log(LogLevel::INFO, "=== AXIS STUDIO v4.1.0 TITANIUM ENGINE STARTED ===", __FILE__, __LINE__);
 }
 
 void Logger::push_log(LogLevel level, const QString& message, const char* file, int line) {
@@ -82,7 +82,6 @@ void Logger::process_queue() {
             // File filter: only warnings/errors/fatal + the hardware banner are
             // persisted. Everything else stays in memory (still visible on the
             // debug console in Debug builds).
-            // i was a bit lazy, you can edit it if you want (and if you know what you are doing)
             const bool write_to_file = file_should_write(msg.level, msg.message);
 
             // Format the string
@@ -131,7 +130,10 @@ void Logger::shutdown() {
 
     LOG_INFO("=== AXIS STUDIO SHUTTING DOWN ===");
 
-    m_running = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_running = false;
+    }
     m_cond_var.notify_all();
 
     if (m_worker_thread.joinable()) {
@@ -159,7 +161,7 @@ constexpr const char* k_hardware_markers[] = {
 
 bool Logger::file_should_write(LogLevel level, const QString& message)
 {
-    if (message.contains("AXIS STUDIO v4.0.0 TITANIUM ENGINE STARTED")) return true;
+    if (message.contains("AXIS STUDIO v4.1.0 TITANIUM ENGINE STARTED")) return true;
 
     for (const char* marker : k_hardware_markers) {
         if (message.contains(QString::fromLatin1(marker))) return true;

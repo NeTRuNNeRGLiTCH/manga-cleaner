@@ -7,13 +7,6 @@
 
 int main(int argc, char* argv[])
 {
-    /*
-    The per - page edit cache lives under QStandardPaths::AppLocalDataLocation,
-    which is derived from the ORGANIZATION/APPLICATION names. Before they
-    were set explicitly it fell back to the executable's base name, so
-    capture that legacy location BEFORE the names are set and move any
-    existing cache over - otherwise an upgrade would look like data loss.
-    */
     const QString legacy_state_dir =
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/working_state";
 
@@ -28,13 +21,58 @@ int main(int argc, char* argv[])
         && !QFileInfo::exists(state_dir)) {
         QDir().mkpath(QFileInfo(state_dir).absolutePath());
         if (QDir().rename(legacy_state_dir, state_dir)) {
-            // Best effort: drop the now-empty legacy folder next to it.
             QDir(QFileInfo(legacy_state_dir).absolutePath())
                 .rmdir(QFileInfo(legacy_state_dir).fileName());
         }
     }
 
     axis_cleaner window;
+
+    // Optional visual-verification CLI hook: axis_cleaner.exe --ui-snapshot <dir> [--showcase-dir <dir>]
+    const QStringList args = QCoreApplication::arguments();
+    const int snap_idx = args.indexOf("--ui-snapshot");
+    if (snap_idx >= 0 && snap_idx + 1 < args.size()) {
+        QString showcase_dir;
+        const int sc_idx = args.indexOf("--showcase-dir");
+        if (sc_idx >= 0 && sc_idx + 1 < args.size()) {
+            showcase_dir = args.at(sc_idx + 1);
+        }
+        return window.capture_ui_showcase(args.at(snap_idx + 1), showcase_dir);
+    }
+
+    // Optional live Hugging Face downloader verification hook:
+    //   axis_cleaner.exe --test-hf-download <sm_folder> <dest_dir>
+    const int hf_idx = args.indexOf("--test-hf-download");
+    if (hf_idx >= 0 && hf_idx + 2 < args.size()) {
+        return window.run_hf_download_test(args.at(hf_idx + 1), args.at(hf_idx + 2));
+    }
+
+    // Optional live TensorRT-RTX end-to-end verification hook:
+    //   axis_cleaner.exe --e2e-test <input_image> <output_dir>
+    const int e2e_idx = args.indexOf("--e2e-test");
+    if (e2e_idx >= 0 && e2e_idx + 2 < args.size()) {
+        return window.run_e2e_verification(args.at(e2e_idx + 1), args.at(e2e_idx + 2));
+    }
+
+    // Optional full-chapter staged benchmark & verification hook:
+    //   axis_cleaner.exe --chapter-test <chapter_dir> <output_dir> [--sfx-off] [--lang ar|en|es] [--translate|--no-translate]
+    const int chap_idx = args.indexOf("--chapter-test");
+    if (chap_idx >= 0 && chap_idx + 2 < args.size()) {
+        const QString chapter_dir = args.at(chap_idx + 1);
+        const QString output_dir  = args.at(chap_idx + 2);
+        const bool include_sfx = !args.contains("--sfx-off");
+        QString lang = QStringLiteral("en");
+        const int lang_idx = args.indexOf("--lang");
+        if (lang_idx >= 0 && lang_idx + 1 < args.size()) {
+            lang = args.at(lang_idx + 1).trimmed().toLower();
+        }
+        bool use_translate = true;
+        if (args.contains("--no-translate")) use_translate = false;
+        if (args.contains("--translate"))    use_translate = true;
+        return window.run_chapter_verification(chapter_dir, output_dir, include_sfx, lang, use_translate);
+    }
+
     window.show();
+    window.schedule_startup_checks();
     return app.exec();
 }

@@ -11,6 +11,7 @@
 *.props text
 *.yaml text
 *.json text
+*.svg text
 
 # Windows-only files that must keep CRLF
 *.bat text eol=crlf
@@ -19,13 +20,14 @@
 *.vcxproj text
 *.vcxproj.filters text
 
-# Binary assets — never touch these
+# Binary assets — never touch line endings
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.gif binary
 *.ico binary
-*.svg text
+*.axmesh binary
+*.axprop binary
 *.engine binary
 *.trt binary
 *.onnx binary

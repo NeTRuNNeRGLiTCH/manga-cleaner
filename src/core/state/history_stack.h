@@ -16,6 +16,8 @@ struct HistoryAction {
     cv::Rect roi;
     cv::Mat old_pixels;
     cv::Mat new_pixels;
+    cv::Mat old_clean_mask;
+    cv::Mat new_clean_mask;
     cv::Mat old_mask;
     cv::Mat new_mask;
 };
@@ -25,7 +27,12 @@ public:
     explicit history_stack(int max_history_size = 20);
     ~history_stack();
 
-    void commit_image_patch(const cv::Rect& roi, const cv::Mat& before, const cv::Mat& after);
+    void commit_image_patch(
+        const cv::Rect& roi,
+        const cv::Mat& before,
+        const cv::Mat& after,
+        const cv::Mat& before_clean_mask = cv::Mat(),
+        const cv::Mat& after_clean_mask = cv::Mat());
     void commit_mask_state(const cv::Mat& before, const cv::Mat& after);
 
     // Targeted Undo & Redo

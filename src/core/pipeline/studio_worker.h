@@ -1,45 +1,54 @@
 #ifndef CORE_PIPELINE_STUDIO_WORKER_H
 #define CORE_PIPELINE_STUDIO_WORKER_H
 
-#include <QThread>
+#include <QMetaType>
 #include <QString>
+#include <QStringList>
+#include <QThread>
+#include <QVector>
 #include <memory>
 #include <mutex>
+
+#include "ai_backend.h"
 #include "task_queue.h"
-#include "src/core/state/session_data.h"
 #include "src/core/state/history_stack.h"
+#include "src/core/state/session_data.h"
 
-// Forward declarations for the TensorRT Engine handlers
-class textbpn_engine;
-class moebius_engine;
-class lama_engine;
-class pipeline_manager;
-
-// Unified AI Engine Pack containing pointers to the loaded TensorRT models
-struct AI_Engine_Pack {
-    textbpn_engine* bpn = nullptr;
-    moebius_engine* moebius = nullptr;
-    lama_engine* lama = nullptr;   // Fast single-pass inpainting alternative
-};
+Q_DECLARE_METATYPE(DetectedBubbleMeta)
+Q_DECLARE_METATYPE(QVector<DetectedBubbleMeta>)
+Q_DECLARE_METATYPE(ChapterPageOutput)
+Q_DECLARE_METATYPE(QVector<ChapterPageOutput>)
 
 class studio_worker : public QThread {
     Q_OBJECT
 
 public:
-    // inference_mutex is shared with the batch worker so the two threads can never
-    // drive the same TensorRT contexts / CUDA stream at the same time.
-    // m_pipeline (not owned) lazy-loads engines into VRAM right before each stage,
-    // because the whole pack cannot be resident at once on 8 GB GPUs.
-    studio_worker(task_queue* queue, session_data* session, history_stack* history, AI_Engine_Pack models,
-        std::shared_ptr<std::mutex> inference_mutex, pipeline_manager* pipeline, QObject* parent = nullptr);
+    studio_worker(
+        task_queue* queue,
+        session_data* session,
+        history_stack* history,
+        std::shared_ptr<ai_backend> backend,
+        std::shared_ptr<std::mutex> inference_mutex,
+        QObject* parent = nullptr);
     ~studio_worker() override;
+
+    void set_backend(std::shared_ptr<ai_backend> backend);
 
 signals:
     void task_started(const QString& task_name);
     void progress_updated(int percentage);
     void task_finished(bool success);
     void error_occurred(const QString& message);
+    void backend_notice(const QString& message);
     void transcript_extracted(const QString& text);
+
+    // Rich structured outputs emitted to UI thread for scanlation_doc & clipboard updates.
+    void page_analysis_ready(const QString& page_key, const QVector<DetectedBubbleMeta>& bubbles, int watermarks_detected);
+    void page_cleaned_bubbles_ready(const QString& page_key, const QVector<DetectedBubbleMeta>& bubbles);
+    void page_ocr_typeset_ready(const QString& page_key, const QVector<DetectedBubbleMeta>& bubbles);
+    void clipboard_translations_ready(const QStringList& translations);
+    void page_translations_ready(const QString& page_key, const QVector<DetectedBubbleMeta>& bubbles, const QStringList& translations);
+    void chapter_scanlate_ready(const QVector<ChapterPageOutput>& pages, bool show_text_layer);
 
 protected:
     void run() override;
@@ -48,15 +57,16 @@ private:
     task_queue* m_queue;
     session_data* m_session;
     history_stack* m_history;
-    AI_Engine_Pack m_models;
+    std::shared_ptr<ai_backend> m_backend;
     std::shared_ptr<std::mutex> m_inference_mutex;
-    pipeline_manager* m_pipeline;
 
-    void process_ocr(const AI_Task& task);
-    void process_clean(const AI_Task& task);
+    static cv::Mat to_rgb3(const cv::Mat& src);
 
-    // Resolves Auto/LaMa/Moebius to an engine id and lazy-loads it into VRAM.
-    bool ensure_inpaint_engine_loaded(InpaintEngine engine);
+    void process_ocr(const AI_Task& task, ai_backend& backend);
+    void process_clean(const AI_Task& task, ai_backend& backend);
+    void process_translate_page(const AI_Task& task, ai_backend& backend);
+    void process_auto_typeset_page(const AI_Task& task, ai_backend& backend);
+    void process_chapter_scanlate(const AI_Task& task, ai_backend& backend);
 };
 
 #endif // CORE_PIPELINE_STUDIO_WORKER_H

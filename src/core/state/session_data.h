@@ -23,7 +23,16 @@ public:
     // pages in the gallery never loses work. Images go to
     // AppLocalData/working_state as PNG (keyed by a hash of the absolute path).
     void save_working_state(const QString& filepath, const cv::Mat& image_rgb, const cv::Mat& mask) const;
+    void flush_active_working_state() const;
     bool load_working_state(const QString& filepath, cv::Mat& image_rgb, cv::Mat& mask);
+
+    // Unconditional per-page persistence for background chapter jobs and off-page completions
+    // (does not check the active page's m_page_dirty flag).
+    static void save_persisted_page_state(
+        const QString& filepath,
+        const cv::Mat& image_rgb,
+        const cv::Mat& mask,
+        const cv::Mat& clean_mask = cv::Mat());
 
     // Disk budget for the working-state cache: `prune_working_state` deletes
     // cached page-edit files untouched for more than `max_age_days` (runs once
@@ -33,10 +42,18 @@ public:
     static int clear_working_state();
 
     // Session-independent restore for EXPORT: returns the persisted edited
-    // image + mask for `filepath` (as written by save_working_state) WITHOUT    // touching any session instance, so the batch worker can export cleaned    // pages from another thread. `source_size` (the freshly decoded page)    // guards against stale state after a file changed on disk. Returns false    // when the page has no persisted edits.
+    // image + mask for `filepath` (as written by save_working_state) WITHOUT
+    // touching any session instance, so the batch worker can export cleaned
+    // pages from another thread. `source_size` (the freshly decoded page)
+    // guards against stale state after a file changed on disk. Returns false
+    // when the page has no persisted edits.
     static bool load_persisted_page_state(
         const QString& filepath, const cv::Size& source_size,
         cv::Mat& image_rgb, cv::Mat& mask);
+    static cv::Mat load_persisted_clean_mask(
+        const QString& filepath, const cv::Size& source_size);
+    static void save_persisted_clean_mask(
+        const QString& filepath, const cv::Mat& clean_mask);
 
     static QString working_state_dir();
     static QString working_state_prefix(const QString& filepath);
@@ -45,6 +62,7 @@ public:
     cv::Mat get_original_image() const;
     cv::Mat get_current_image() const;
     cv::Mat get_current_mask() const;
+    cv::Mat get_cleaned_mask() const;
     QString get_current_filepath() const;
 
     // Cheap geometry query (no image clone) for hot UI paths such as the canvas.
@@ -58,8 +76,17 @@ public:
     // never reallocates the whole page mask or overlay on every mouse-move.
     // `mask_patch` must be a CV_8UC1 image of exactly `roi`'s size.
     void set_mask_patch(const cv::Rect& roi, const cv::Mat& mask_patch);
-    void apply_cleaned_patch(const cv::Rect& roi, const cv::Mat& cleaned_patch_rgb);
+    void apply_cleaned_patch(
+        const cv::Rect& roi,
+        const cv::Mat& cleaned_patch_rgb,
+        const cv::Mat& explicit_clean_mask_patch = cv::Mat(),
+        bool replace_clean_mask = false);
     void replace_image(const cv::Mat& new_image_rgb);
+
+    // Replaces the active cleaned image WITHOUT clobbering m_original_image, clears
+    // the active selection mask, and accumulates `applied_clean_mask` into m_cleaned_mask
+    // so PSD Layer 2 exports strictly the masked cleaned regions over the original scan.
+    void set_cleaned_image(const cv::Mat& cleaned_image_rgb, const cv::Mat& applied_clean_mask = cv::Mat());
 
     // Swaps the working image WITHOUT clearing the mask (used by the color paint
     // tool: a manual touch-up must not destroy the detection/inpainting mask).
@@ -84,6 +111,7 @@ private:
     cv::Mat m_original_image;
     cv::Mat m_current_image;
     cv::Mat m_current_mask;
+    cv::Mat m_cleaned_mask; // Union of all masks cleaned/painted on this page (for PSD Layer 2)
 
     // Persistent RGBA scratch buffer backing m_cached_mask; updated in place by
     // set_mask_patch() so the overlay is never rebuilt from scratch mid-stroke.

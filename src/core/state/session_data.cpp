@@ -26,6 +26,7 @@ void session_data::clear_session() {
     m_original_image.release();
     m_current_image.release();
     m_current_mask.release();
+    m_cleaned_mask.release();
     m_mask_overlay.release(); // Drop the page-sized overlay buffer, don't keep it alive
     m_cached_image = QImage();
     m_cached_mask = QImage();
@@ -44,13 +45,14 @@ bool session_data::load_image(const QString& filepath) {
 
     // Keep the current page's edits before it is replaced by the new one.
     QString previous_filepath;
-    cv::Mat previous_image, previous_mask;
+    cv::Mat previous_image, previous_mask, previous_clean_mask;
     {
         std::shared_lock<std::shared_mutex> lock(m_rw_mutex);
         if (!m_current_image.empty() && m_filepath != filepath) {
             previous_filepath = m_filepath;
             previous_image = m_current_image.clone();
             previous_mask = m_current_mask.clone();
+            previous_clean_mask = m_cleaned_mask.clone();
         }
     }
 
@@ -88,9 +90,11 @@ bool session_data::load_image(const QString& filepath) {
 
         m_current_image = m_original_image.clone();
         m_current_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+        m_cleaned_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
 
         if (!previous_image.empty() && m_page_dirty.load(std::memory_order_relaxed)) {
             save_working_state(previous_filepath, previous_image, previous_mask);
+            save_persisted_clean_mask(previous_filepath, previous_clean_mask);
         }
         m_page_dirty.store(false, std::memory_order_relaxed);
         if (!load_working_state(filepath, m_current_image, m_current_mask)) {
@@ -100,6 +104,10 @@ bool session_data::load_image(const QString& filepath) {
         m_current_mask = m_current_mask.empty()
             ? cv::Mat::zeros(m_current_image.size(), CV_8UC1)
             : m_current_mask;
+        const cv::Mat restored_cm = load_persisted_clean_mask(filepath, m_current_image.size());
+        if (!restored_cm.empty()) {
+            m_cleaned_mask = restored_cm;
+        }
 
         m_image_dirty = true;
         m_mask_dirty = true;
@@ -132,6 +140,11 @@ cv::Mat session_data::get_current_mask() const {
     return m_current_mask.clone();
 }
 
+cv::Mat session_data::get_cleaned_mask() const {
+    std::shared_lock<std::shared_mutex> lock(m_rw_mutex);
+    return m_cleaned_mask.clone();
+}
+
 cv::Size session_data::get_image_size() const {
     std::shared_lock<std::shared_mutex> lock(m_rw_mutex);
     return m_current_image.size();
@@ -146,6 +159,13 @@ void session_data::set_mask(const cv::Mat& new_mask) {
     try {
         std::unique_lock<std::shared_mutex> lock(m_rw_mutex);
         if (m_current_image.empty()) return;
+
+        if (new_mask.empty()) {
+            m_current_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+            m_mask_dirty = true;
+            m_page_dirty.store(true, std::memory_order_relaxed);
+            return;
+        }
 
         if (new_mask.size() == m_current_image.size() && new_mask.type() == CV_8UC1) {
             m_current_mask = new_mask.clone();
@@ -223,7 +243,12 @@ void session_data::set_mask_patch(const cv::Rect& roi, const cv::Mat& mask_patch
     }
 }
 
-void session_data::apply_cleaned_patch(const cv::Rect& roi, const cv::Mat& cleaned_patch_rgb) {
+void session_data::apply_cleaned_patch(
+    const cv::Rect& roi,
+    const cv::Mat& cleaned_patch_rgb,
+    const cv::Mat& explicit_clean_mask_patch,
+    bool replace_clean_mask)
+{
     try {
         std::unique_lock<std::shared_mutex> lock(m_rw_mutex);
         if (m_current_image.empty() || cleaned_patch_rgb.empty()) return;
@@ -231,7 +256,12 @@ void session_data::apply_cleaned_patch(const cv::Rect& roi, const cv::Mat& clean
         cv::Rect safe_roi = roi & cv::Rect(0, 0, m_current_image.cols, m_current_image.rows);
         if (safe_roi.area() == 0) return;
 
-        cv::Rect patch_roi(0, 0, safe_roi.width, safe_roi.height);
+        cv::Rect patch_roi(0, 0,
+            std::min(safe_roi.width, cleaned_patch_rgb.cols),
+            std::min(safe_roi.height, cleaned_patch_rgb.rows));
+        safe_roi.width = patch_roi.width;
+        safe_roi.height = patch_roi.height;
+        if (safe_roi.area() == 0) return;
 
         // Alpha channel preservation if working on 4-channel image
         if (m_current_image.channels() == 4 && cleaned_patch_rgb.channels() == 3) {
@@ -246,8 +276,60 @@ void session_data::apply_cleaned_patch(const cv::Rect& roi, const cv::Mat& clean
 
             patch_rgba.copyTo(m_current_image(safe_roi));
         }
+        else if (m_current_image.channels() == 3 && cleaned_patch_rgb.channels() == 4) {
+            cv::Mat patch_rgb;
+            cv::cvtColor(cleaned_patch_rgb(patch_roi), patch_rgb, cv::COLOR_RGBA2RGB);
+            patch_rgb.copyTo(m_current_image(safe_roi));
+        }
         else {
             cleaned_patch_rgb(patch_roi).copyTo(m_current_image(safe_roi));
+        }
+
+        // Update m_cleaned_mask cleanly (for PSD Layer 2 and exact undo/redo)
+        if (m_cleaned_mask.empty() || m_cleaned_mask.size() != m_current_image.size()) {
+            m_cleaned_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+        }
+
+        if (!explicit_clean_mask_patch.empty()
+            && explicit_clean_mask_patch.type() == CV_8UC1
+            && explicit_clean_mask_patch.cols >= safe_roi.width
+            && explicit_clean_mask_patch.rows >= safe_roi.height) {
+            cv::Mat mask_crop = explicit_clean_mask_patch(patch_roi);
+            if (replace_clean_mask) {
+                mask_crop.copyTo(m_cleaned_mask(safe_roi));
+            }
+            else {
+                cv::bitwise_or(m_cleaned_mask(safe_roi), mask_crop, m_cleaned_mask(safe_roi));
+            }
+        }
+        else if (!m_original_image.empty() && m_original_image.size() == m_current_image.size()) {
+            cv::Mat cur_roi = m_current_image(safe_roi);
+            cv::Mat orig_roi = m_original_image(safe_roi);
+            cv::Mat diff;
+            if (cur_roi.channels() == orig_roi.channels()) {
+                cv::absdiff(cur_roi, orig_roi, diff);
+            }
+            else {
+                cv::Mat cur_rgb, orig_rgb;
+                if (cur_roi.channels() == 4) cv::cvtColor(cur_roi, cur_rgb, cv::COLOR_RGBA2RGB);
+                else cur_rgb = cur_roi;
+                if (orig_roi.channels() == 4) cv::cvtColor(orig_roi, orig_rgb, cv::COLOR_RGBA2RGB);
+                else orig_rgb = orig_roi;
+                cv::absdiff(cur_rgb, orig_rgb, diff);
+            }
+            std::vector<cv::Mat> dch;
+            cv::split(diff, dch);
+            cv::Mat changed = cv::Mat::zeros(safe_roi.size(), CV_8UC1);
+            const size_t rgb_c = std::min<size_t>(3, dch.size());
+            for (size_t c = 0; c < rgb_c; ++c) {
+                cv::bitwise_or(changed, (dch[c] > 0), changed);
+            }
+            if (replace_clean_mask) {
+                changed.copyTo(m_cleaned_mask(safe_roi));
+            }
+            else {
+                cv::bitwise_or(m_cleaned_mask(safe_roi), changed, m_cleaned_mask(safe_roi));
+            }
         }
 
         m_image_dirty = true;
@@ -362,6 +444,82 @@ bool session_data::load_persisted_page_state(
     return got_image || got_mask;
 }
 
+cv::Mat session_data::load_persisted_clean_mask(const QString& filepath, const cv::Size& source_size) {
+    if (filepath.isEmpty()) return cv::Mat();
+    const QString prefix = working_state_prefix(filepath);
+    const QString path = working_state_dir() + "/" + prefix + "_cleanmask.png";
+    if (!QFileInfo::exists(path)) return cv::Mat();
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return cv::Mat();
+    const QByteArray raw = f.readAll();
+    f.close();
+    const std::vector<uchar> buf(raw.cbegin(), raw.cend());
+    cv::Mat saved = cv::imdecode(buf, cv::IMREAD_GRAYSCALE);
+    if (saved.empty()) return cv::Mat();
+    if (source_size != cv::Size() && saved.size() != source_size) return cv::Mat();
+    return saved;
+}
+
+void session_data::save_persisted_clean_mask(const QString& filepath, const cv::Mat& clean_mask) {
+    if (filepath.isEmpty()) return;
+    const QString prefix = working_state_prefix(filepath);
+    const QString path = working_state_dir() + "/" + prefix + "_cleanmask.png";
+    if (clean_mask.empty() || cv::countNonZero(clean_mask) == 0) {
+        if (QFileInfo::exists(path)) {
+            QFile::remove(path);
+        }
+        return;
+    }
+    QDir().mkpath(working_state_dir());
+    std::vector<uchar> buf;
+    cv::imencode(".png", clean_mask, buf);
+    QSaveFile f(path);
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(reinterpret_cast<const char*>(buf.data()), static_cast<qint64>(buf.size()));
+        f.commit();
+    }
+}
+
+void session_data::save_persisted_page_state(
+    const QString& filepath,
+    const cv::Mat& image_rgb,
+    const cv::Mat& mask,
+    const cv::Mat& clean_mask)
+{
+    if (filepath.isEmpty()) return;
+    QDir().mkpath(working_state_dir());
+    const QString prefix = working_state_prefix(filepath);
+
+    if (!mask.empty()) {
+        std::vector<uchar> buf;
+        cv::imencode(".png", mask, buf);
+        QSaveFile mask_file(working_state_dir() + "/" + prefix + "_mask.png");
+        if (mask_file.open(QIODevice::WriteOnly)) {
+            mask_file.write(reinterpret_cast<const char*>(buf.data()), static_cast<qint64>(buf.size()));
+            mask_file.commit();
+        }
+    }
+
+    if (!image_rgb.empty()) {
+        cv::Mat image_bgr;
+        if (image_rgb.channels() == 4) cv::cvtColor(image_rgb, image_bgr, cv::COLOR_RGBA2BGRA);
+        else if (image_rgb.channels() == 3) cv::cvtColor(image_rgb, image_bgr, cv::COLOR_RGB2BGR);
+        else cv::cvtColor(image_rgb, image_bgr, cv::COLOR_GRAY2BGR);
+
+        std::vector<uchar> buf;
+        cv::imencode(".png", image_bgr, buf);
+        QSaveFile image_file(working_state_dir() + "/" + prefix + "_image.png");
+        if (image_file.open(QIODevice::WriteOnly)) {
+            image_file.write(reinterpret_cast<const char*>(buf.data()), static_cast<qint64>(buf.size()));
+            image_file.commit();
+        }
+    }
+
+    if (!clean_mask.empty()) {
+        save_persisted_clean_mask(filepath, clean_mask);
+    }
+}
+
 void session_data::save_working_state(const QString& filepath, const cv::Mat& image_rgb, const cv::Mat& mask) const {
     // The dirty flag describes the page being saved here: in load_image() it
     // still refers to the PREVIOUS page (reset happens right after this call),
@@ -371,31 +529,23 @@ void session_data::save_working_state(const QString& filepath, const cv::Mat& im
     if (filepath.isEmpty() || image_rgb.empty() || mask.empty()) return;
     if (image_rgb.size() != mask.size()) return;
 
-    QDir().mkpath(working_state_dir());
-    const QString prefix = working_state_prefix(filepath);
+    save_persisted_page_state(filepath, image_rgb, mask);
+}
 
-    // PNG keeps the mask 1:1 and image edits pixel-perfect. The session mats are
-    // RGB/RGBA; convert to BGR/BGRA because that is what image codecs expect on
-    // disk (load_working_state swaps them back).
-    cv::Mat image_bgr;
-    if (image_rgb.channels() == 4) cv::cvtColor(image_rgb, image_bgr, cv::COLOR_RGBA2BGRA);
-    else cv::cvtColor(image_rgb, image_bgr, cv::COLOR_RGB2BGR);
-
-    std::vector<uchar> buf;
-    cv::imencode(".png", mask, buf);
-    QSaveFile mask_file(working_state_dir() + "/" + prefix + "_mask.png");
-    if (mask_file.open(QIODevice::WriteOnly)) {
-        mask_file.write(reinterpret_cast<const char*>(buf.data()), static_cast<qint64>(buf.size()));
-        mask_file.commit();
+void session_data::flush_active_working_state() const {
+    if (!m_page_dirty.load(std::memory_order_relaxed)) return;
+    QString fp;
+    cv::Mat img, mask, cm;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_rw_mutex);
+        if (m_filepath.isEmpty() || m_current_image.empty()) return;
+        fp = m_filepath;
+        img = m_current_image.clone();
+        mask = m_current_mask.empty() ? cv::Mat::zeros(m_current_image.size(), CV_8UC1) : m_current_mask.clone();
+        cm = m_cleaned_mask.clone();
     }
-
-    buf.clear();
-    cv::imencode(".png", image_bgr, buf);
-    QSaveFile image_file(working_state_dir() + "/" + prefix + "_image.png");
-    if (image_file.open(QIODevice::WriteOnly)) {
-        image_file.write(reinterpret_cast<const char*>(buf.data()), static_cast<qint64>(buf.size()));
-        image_file.commit();
-    }
+    save_persisted_page_state(fp, img, mask);
+    save_persisted_clean_mask(fp, cm);
 }
 
 bool session_data::load_working_state(const QString& filepath, cv::Mat& image_rgb, cv::Mat& mask) {
@@ -414,6 +564,7 @@ void session_data::replace_image(const cv::Mat& new_image_rgb) {
         m_current_image = new_image_rgb.clone();
         m_original_image = m_current_image.clone();
         m_current_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+        m_cleaned_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
 
         m_image_dirty = true;
         m_mask_dirty = true;
@@ -427,12 +578,64 @@ void session_data::replace_image(const cv::Mat& new_image_rgb) {
     }
 }
 
+void session_data::set_cleaned_image(const cv::Mat& cleaned_image_rgb, const cv::Mat& applied_clean_mask) {
+    try {
+        std::unique_lock<std::shared_mutex> lock(m_rw_mutex);
+        if (cleaned_image_rgb.empty()) return;
+        m_current_image = cleaned_image_rgb.clone();
+        if (m_original_image.empty() || m_original_image.size() != m_current_image.size()) {
+            m_original_image = m_current_image.clone();
+        }
+        if (m_cleaned_mask.empty() || m_cleaned_mask.size() != m_current_image.size()) {
+            m_cleaned_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+        }
+        if (!applied_clean_mask.empty() && applied_clean_mask.size() == m_current_image.size()) {
+            cv::Mat m_bin;
+            if (applied_clean_mask.channels() != 1) {
+                cv::cvtColor(applied_clean_mask, m_bin, cv::COLOR_BGR2GRAY);
+            }
+            else {
+                m_bin = applied_clean_mask;
+            }
+            cv::threshold(m_bin, m_bin, 0, 255, cv::THRESH_BINARY);
+            cv::bitwise_or(m_cleaned_mask, m_bin, m_cleaned_mask);
+        }
+        m_current_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+        m_image_dirty = true;
+        m_mask_dirty = true;
+        m_page_dirty.store(true, std::memory_order_relaxed);
+    }
+    catch (const cv::Exception& e) {
+        LOG_ERROR(QString("OpenCV Exception in set_cleaned_image: ") + e.what());
+    }
+}
+
 void session_data::replace_image_keep_mask(const cv::Mat& new_image_rgb) {
     try {
         std::unique_lock<std::shared_mutex> lock(m_rw_mutex);
         m_current_image = new_image_rgb.clone();
         if (m_current_mask.empty() || m_current_mask.size() != m_current_image.size()) {
             m_current_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+        }
+        if (!m_original_image.empty() && m_original_image.size() == m_current_image.size()) {
+            if (m_cleaned_mask.empty() || m_cleaned_mask.size() != m_current_image.size()) {
+                m_cleaned_mask = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+            }
+            cv::Mat cur_rgb, orig_rgb, diff;
+            if (m_current_image.channels() == 4) cv::cvtColor(m_current_image, cur_rgb, cv::COLOR_RGBA2RGB);
+            else cur_rgb = m_current_image;
+            if (m_original_image.channels() == 4) cv::cvtColor(m_original_image, orig_rgb, cv::COLOR_RGBA2RGB);
+            else orig_rgb = m_original_image;
+            if (cur_rgb.channels() == orig_rgb.channels()) {
+                cv::absdiff(cur_rgb, orig_rgb, diff);
+                std::vector<cv::Mat> dch;
+                cv::split(diff, dch);
+                cv::Mat changed = cv::Mat::zeros(m_current_image.size(), CV_8UC1);
+                for (size_t c = 0; c < std::min<size_t>(3, dch.size()); ++c) {
+                    cv::bitwise_or(changed, (dch[c] > 0), changed);
+                }
+                cv::bitwise_or(m_cleaned_mask, changed, m_cleaned_mask);
+            }
         }
         m_image_dirty = true;
         m_page_dirty.store(true, std::memory_order_relaxed);

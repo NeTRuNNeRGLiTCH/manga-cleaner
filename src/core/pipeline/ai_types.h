@@ -6,11 +6,11 @@
 // and the worker threads can include this header cheaply).
 // ==========================================================
 
-// Which inpainting backend the Studio tab should use.
+// Which inpainting profile the Redrawing workflow requests from the backend.
 enum class InpaintEngine {
-    Auto,    // Heuristic: LaMa for clean bubble-shaped masks, Moebius for hard/complex ones
-    LaMa,    // Fast single-pass FFC inpainting
-    Moebius  // High-quality 30-step latent diffusion
+    Auto  = 0,  // Let the backend pick the right model per masked region
+    Fast  = 1,  // Fast cleaner for simple speech bubbles and flat fills
+    Heavy = 2   // High-detail cleaner for complex artwork and textures
 };
 
 #endif // CORE_PIPELINE_AI_TYPES_H

@@ -1,14 +1,20 @@
 # ============================================================
-# Axis Cleaner (C++ / Qt6 / MSVC) - git ignore rules
+# Axis Studio (C++20 / Qt6 / MSVC / TensorRT-RTX) - .gitignore
 # ============================================================
 
 # --- Build output & intermediates ---
 x64/
+Win32/
+axis_cleaner/x64/
 [Bb]uild/
 [Bb]in/
 [Oo]bj/
 bld/
 out/
+dist/
+Debug/
+Release/
+*.zip
 
 # --- Visual Studio cache & user-specific files ---
 .vs/
@@ -18,18 +24,24 @@ out/
 *.sln.docstates
 *.opendb
 *.VC.db
+*.VC.opendb
+*.sdf
 *.log
 
-# --- Qt/MSBuild NuGet restore cache ---
+# --- Qt / MSBuild generated & restore cache ---
 QtMsBuild/
+GeneratedFiles/
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
 
 # --- NuGet packages ---
 packages/
 
-# --- Local machine dependency paths (commit the .template.props instead) ---
+# --- Local machine dependency paths (commit axis_deps.template.props instead) ---
 axis_deps.props
 
-# --- C/C++ compiler / linker artifacts ---
+# --- C/C++ compiler & linker artifacts ---
 *.obj
 *.pch
 *.ipch
@@ -40,6 +52,7 @@ axis_deps.props
 *.lib
 *.a
 *.aps
+*.res
 *.tlog
 *.lastbuildstate
 *.unsuccessfulbuild
@@ -47,29 +60,62 @@ axis_deps.props
 *.binlog
 *.recipe
 
-# --- Built binaries (app, tools, deployed DLLs are rebuilt from source) ---
+# --- Built binaries (app & deployed DLLs are built/deployed locally) ---
 *.exe
 *.dll
 
-# --- AI model pack (2.5 GB of TensorRT binaries per GPU arch) ---
-# Shipped via GitHub Releases (models.zip), never through git.
-assets/models/**
-!assets/models/moebius.yaml
-*.engine
+# --- AI model packs & TensorRT-RTX runtime caches ---
+# Per-SM TensorRT-RTX engine bundles are hosted on Hugging Face, never in git.
+assets/models/
+assets/sm*/
+assets/sm75_turing/
+assets/sm86_ampere/
+assets/sm89_ada/
+assets/sm120_blackwell/
+trt_cache/
 *.trt
+*.trtcache
+*.engine
+*.plan
 *.onnx
+*.onnx.data
 *.pth
+*.pt
 *.ckpt
 *.safetensors
 
-# --- Logs & temp files ---
-logs/
-*.tmp
-trt_probe_log.txt
+# --- Raw 3D authoring sources (runtime ships optimized assets/3d/*.axmesh & *.axprop) ---
+*.glb
+*.gltf
+*.fbx
+*.blend
+*.blend1
 
-# --- Agent / editor tool state ---
-.freebuff/
+# --- Runtime state, logs, test exports & local secrets ---
+logs/
+cache/
+working_state/
+axis_studio_state.json
+axis_studio_state.json.bak
+font_vault.json
+settings.json
+settings.json.bak
+config.json
+*.tmp
+*.bak
+*.orig
+*.psd
+trt_probe_log.txt
+discord_token.txt
+*token*
+*secret*
+.env
+.env.*
+
+# --- Editor & agent tool state ---
 .vscode/
+.idea/
+.freebuff/
 
 # --- OS cruft ---
 Thumbs.db

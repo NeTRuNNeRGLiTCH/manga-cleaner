@@ -16,7 +16,13 @@ void history_stack::clear() {
     LOG_TRACE("History Stack cleared.");
 }
 
-void history_stack::commit_image_patch(const cv::Rect& roi, const cv::Mat& before, const cv::Mat& after) {
+void history_stack::commit_image_patch(
+    const cv::Rect& roi,
+    const cv::Mat& before,
+    const cv::Mat& after,
+    const cv::Mat& before_clean_mask,
+    const cv::Mat& after_clean_mask)
+{
     if (before.empty() || after.empty()) return;
 
     try {
@@ -26,6 +32,8 @@ void history_stack::commit_image_patch(const cv::Rect& roi, const cv::Mat& befor
         action.roi = roi;
         action.old_pixels = before.clone();
         action.new_pixels = after.clone();
+        if (!before_clean_mask.empty()) action.old_clean_mask = before_clean_mask.clone();
+        if (!after_clean_mask.empty()) action.new_clean_mask = after_clean_mask.clone();
 
         m_undo_stack.push_back(std::move(action));
         if (m_undo_stack.size() > static_cast<size_t>(m_max_size)) {
@@ -103,7 +111,7 @@ bool history_stack::undo_inpaint(session_data* current_session) {
         if (it->type == ActionType::ImagePatch) {
             HistoryAction action = std::move(*it);
             m_undo_stack.erase(std::next(it).base());
-            current_session->apply_cleaned_patch(action.roi, action.old_pixels);
+            current_session->apply_cleaned_patch(action.roi, action.old_pixels, action.old_clean_mask, true);
             LOG_INFO("Undo executed: Inpaint patch reverted.");
             m_redo_stack.push_back(std::move(action));
             return true;
@@ -120,7 +128,7 @@ bool history_stack::redo_inpaint(session_data* current_session) {
         if (it->type == ActionType::ImagePatch) {
             HistoryAction action = std::move(*it);
             m_redo_stack.erase(std::next(it).base());
-            current_session->apply_cleaned_patch(action.roi, action.new_pixels);
+            current_session->apply_cleaned_patch(action.roi, action.new_pixels, action.new_clean_mask, true);
             LOG_INFO("Redo executed: Inpaint patch reapplied.");
             m_undo_stack.push_back(std::move(action));
             return true;

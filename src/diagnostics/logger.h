@@ -13,7 +13,7 @@
 // Severity Levels
 enum class LogLevel {
     TRACE,   // Extreme detail (e.g., "Mouse moved to 400x500")
-    INFO,    // Normal app flow (e.g., "TextBPN model loaded successfully")
+    INFO,    // Normal app flow (e.g., "AI backend initialized successfully")
     WARN,    // Non-fatal issues (e.g., "DirectX 12 not found, falling back to DirectX 11")
     ERR,     // AI failures or IO failures (e.g., "Failed to load image path")
     FATAL    // App-crashing events (e.g., "Out of VRAM")

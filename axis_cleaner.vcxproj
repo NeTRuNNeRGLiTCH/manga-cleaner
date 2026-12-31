@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -37,12 +37,12 @@
   </ImportGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" Label="QtSettings">
     <QtInstall>Qt_6.10.2</QtInstall>
-    <QtModules>core;gui;widgets</QtModules>
+    <QtModules>core;gui;widgets;svg;opengl;openglwidgets</QtModules>
     <QtBuildConfig>debug</QtBuildConfig>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'" Label="QtSettings">
     <QtInstall>Qt_6.10.2</QtInstall>
-    <QtModules>core;gui;widgets</QtModules>
+    <QtModules>core;gui;widgets;svg;opengl;openglwidgets</QtModules>
     <QtBuildConfig>release</QtBuildConfig>
   </PropertyGroup>
   <Target Name="QtMsBuildNotFound" BeforeTargets="CustomBuild;ClCompile" Condition="!Exists('$(QtMsBuild)\qt.targets') or !Exists('$(QtMsBuild)\qt.props')">
@@ -59,11 +59,6 @@
     <Import Project="$(QtMsBuild)\Qt.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-  <!--
-    Dependency paths live in axis_deps.template.props (defaults = original dev
-    machine). On any other PC: copy it to axis_deps.props and adjust the paths
-    (see portability.md). Your axis_deps.props stays machine-local.
-  -->
   <PropertyGroup>
     <AxisDepsProps Condition="Exists('$(ProjectDir)axis_deps.props')">$(ProjectDir)axis_deps.props</AxisDepsProps>
     <AxisDepsProps Condition="!Exists('$(ProjectDir)axis_deps.props')">$(ProjectDir)axis_deps.template.props</AxisDepsProps>
@@ -71,25 +66,32 @@
   <Import Project="$(AxisDepsProps)" Condition="Exists('$(AxisDepsProps)')" />
   <PropertyGroup>
     <AxisDepsMSVC Condition="'$(AxisDepsMSVC)'==''">C:\cpp_pkg</AxisDepsMSVC>
+    <CUDA_PATH Condition="'$(CUDA_PATH)'==''">C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3</CUDA_PATH>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(CUDA_PATH)\include;$(CUDNN_PATH)\include;$(TRT_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;$(AxisDepsMSVC)\ImageMagick-7.1.2-Q16-HDRI\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)third_party\tensorrt_rtx\include;$(CUDA_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <OpenMPSupport>true</OpenMPSupport>
     </ClCompile>
     <Link>
-      <AdditionalLibraryDirectories>$(TRT_PATH)\lib;$(CUDNN_PATH)\lib\$(CUDA_VERSION)\x64;$(CUDA_PATH)\lib\x64;$(AxisDepsMSVC)\opencv\build\x64\vc16\lib;$(AxisDepsMSVC)\ImageMagick-7.1.2-Q16-HDRI\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>nvinfer_11.lib;nvinfer_plugin_11.lib;cudart.lib;cuda.lib;cudnn.lib;CORE_RL_Magick++_.lib;dxgi.lib;d3d12.lib;psapi.lib;CORE_RL_MagickCore_.lib;CORE_RL_MagickWand_.lib;opencv_world4120d.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(CUDA_PATH)\lib\x64;$(AxisDepsMSVC)\opencv\build\x64\vc16\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>cudart.lib;winhttp.lib;dxgi.lib;d3d12.lib;psapi.lib;opencv_world4120d.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(CUDA_PATH)\include;$(CUDNN_PATH)\include;$(TRT_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;$(AxisDepsMSVC)\ImageMagick-7.1.2-Q16-HDRI\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)third_party\tensorrt_rtx\include;$(CUDA_PATH)\include;$(AxisDepsMSVC)\opencv\build\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <OpenMPSupport>true</OpenMPSupport>
     </ClCompile>
     <Link>
-      <AdditionalLibraryDirectories>$(TRT_PATH)\lib;$(CUDNN_PATH)\lib\$(CUDA_VERSION)\x64;$(CUDA_PATH)\lib\x64;$(AxisDepsMSVC)\opencv\build\x64\vc16\lib;$(AxisDepsMSVC)\ImageMagick-7.1.2-Q16-HDRI\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>nvinfer_11.lib;nvinfer_plugin_11.lib;cudart.lib;cuda.lib;cudnn.lib;CORE_RL_Magick++_.lib;dxgi.lib;d3d12.lib;psapi.lib;CORE_RL_MagickCore_.lib;CORE_RL_MagickWand_.lib;opencv_world4120.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(CUDA_PATH)\lib\x64;$(AxisDepsMSVC)\opencv\build\x64\vc16\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>cudart.lib;winhttp.lib;dxgi.lib;d3d12.lib;psapi.lib;opencv_world4120.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" Label="Configuration">
@@ -120,120 +122,155 @@
       <OptimizeReferences>true</OptimizeReferences>
     </Link>
   </ItemDefinitionGroup>
-  <!-- OpenMP: the TensorRT engine pack/unpack and DDIM math loops are parallelized with #pragma omp. -->
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <ClCompile>
-      <OpenMPSupport>true</OpenMPSupport>
-    </ClCompile>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile>
-      <OpenMPSupport>true</OpenMPSupport>
-    </ClCompile>
-  </ItemDefinitionGroup>
   <ItemGroup>
+    <!-- Entry -->
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="axis_cleaner.cpp" />
+    <!-- Core -->
     <ClCompile Include="src\core\hardware\system_scanner.cpp" />
     <ClCompile Include="src\core\hardware\telemetry.cpp" />
+    <ClCompile Include="src\core\image_ops\adaptive_cleaner.cpp" />
+    <ClCompile Include="src\core\image_ops\bubble_geometry.cpp" />
     <ClCompile Include="src\core\image_ops\cv_painter.cpp" />
     <ClCompile Include="src\core\input\shortcut_mgr.cpp" />
+    <ClCompile Include="src\core\network\model_downloader.cpp" />
+    <ClCompile Include="src\core\pipeline\ai_backend.cpp" />
     <ClCompile Include="src\core\pipeline\batch_worker.cpp" />
     <ClCompile Include="src\core\pipeline\pipeline_manager.cpp" />
     <ClCompile Include="src\core\pipeline\studio_worker.cpp" />
     <ClCompile Include="src\core\pipeline\task_queue.cpp" />
     <ClCompile Include="src\core\state\history_stack.cpp" />
     <ClCompile Include="src\core\state\session_data.cpp" />
+    <ClCompile Include="src\core\translation\google_translator.cpp" />
+    <!-- Diagnostics & Storage -->
     <ClCompile Include="src\diagnostics\logger.cpp" />
-    <ClCompile Include="src\engine\models\lama_engine.cpp" />
-    <ClCompile Include="src\engine\models\moebius_engine.cpp" />
-    <ClCompile Include="src\engine\models\textbpn_engine.cpp" />
-    <ClCompile Include="src\engine\trt_arch_detector.cpp" />
-    <ClCompile Include="src\engine\trt_runtime.cpp" />
     <ClCompile Include="src\storage\config_mgr.cpp" />
     <ClCompile Include="src\storage\psd_exporter.cpp" />
     <ClCompile Include="src\storage\workspace.cpp" />
-    <ClCompile Include="src\studio\panels\bars\left_toolbar.cpp" />
-    <ClCompile Include="src\studio\panels\bars\right_ai_panel.cpp" />
-    <ClCompile Include="src\studio\panels\bars\status_bar.cpp" />
-    <ClCompile Include="src\studio\panels\bars\top_bar.cpp">
-      <DynamicSource Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">input</DynamicSource>
-      <QtMocFileName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">%(Filename).moc</QtMocFileName>
-      <DynamicSource Condition="'$(Configuration)|$(Platform)'=='Release|x64'">input</DynamicSource>
-      <QtMocFileName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">%(Filename).moc</QtMocFileName>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\tabs\gallery_tab.cpp" />
-    <ClCompile Include="src\studio\panels\tabs\studio_tab.cpp">
-      <DynamicSource Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">input</DynamicSource>
-      <QtMocFileName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">%(Filename).moc</QtMocFileName>
-      <DynamicSource Condition="'$(Configuration)|$(Platform)'=='Release|x64'">input</DynamicSource>
-      <QtMocFileName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">%(Filename).moc</QtMocFileName>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\tabs\transcript_tab.cpp" />
-    <ClCompile Include="src\studio\panels\tabs\wizard_tab.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\about.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\edit.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\export.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\file.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\folder.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\help.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\settings.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\image.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\models.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\system.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\wizard.cpp" />
-    <ClCompile Include="src\studio\panels\topbar_actions\view.cpp" />
-    <ClCompile Include="src\studio\widgets\canvas_widget.cpp" />
-    <None Include=".github\copilot-instructions.md" />
-    <None Include="src\studio\style.qss" />
-    <QtRcc Include="axis_cleaner.qrc" />
-    <QtMoc Include="axis_cleaner.h" />
-    <ClCompile Include="axis_cleaner.cpp" />
-    <ClCompile Include="main.cpp" />
-    <None Include="axis_cleaner.ico" />
-    <ResourceCompile Include="axis_cleaner.rc" />
+    <!-- TensorRT-RTX Engine -->
+    <ClCompile Include="src\engine\trt_rtx_runtime.cpp" />
+    <ClCompile Include="src\engine\trt_rtx_backend.cpp" />
+    <ClCompile Include="src\engine\models\rfdetr_runner.cpp" />
+    <ClCompile Include="src\engine\models\hisam_runner.cpp" />
+    <ClCompile Include="src\engine\models\patchwiper_runner.cpp" />
+    <ClCompile Include="src\engine\models\ocr_runner.cpp" />
+    <ClCompile Include="src\engine\models\lama_runner.cpp" />
+    <ClCompile Include="src\engine\models\moebius_runner.cpp" />
+    <!-- UI -->
+    <ClCompile Include="src\ui\canvas\canvas_hud.cpp" />
+    <ClCompile Include="src\ui\canvas\floating_tool_rail.cpp" />
+    <ClCompile Include="src\ui\canvas\studio_canvas.cpp" />
+    <ClCompile Include="src\ui\canvas\welcome_3d_props.cpp" />
+    <ClCompile Include="src\ui\canvas\welcome_3d_widget.cpp" />
+    <ClCompile Include="src\ui\dialogs\about_dialog.cpp" />
+    <ClCompile Include="src\ui\dialogs\export_dialog.cpp" />
+    <ClCompile Include="src\ui\dialogs\font_vault_dialog.cpp" />
+    <ClCompile Include="src\ui\dialogs\model_setup_dialog.cpp" />
+    <ClCompile Include="src\ui\dialogs\settings_dialog.cpp" />
+    <ClCompile Include="src\ui\models\font_vault.cpp" />
+    <ClCompile Include="src\ui\models\scanlation_doc.cpp" />
+    <ClCompile Include="src\ui\models\text_shaper.cpp" />
+    <ClCompile Include="src\ui\panels\inspector_panel.cpp" />
+    <ClCompile Include="src\ui\panels\redraw_panel.cpp" />
+    <ClCompile Include="src\ui\panels\top_command_bar.cpp" />
+    <ClCompile Include="src\ui\panels\translate_panel.cpp" />
+    <ClCompile Include="src\ui\panels\typeset_panel.cpp" />
+    <ClCompile Include="src\ui\theme\icons.cpp" />
+    <ClCompile Include="src\ui\theme\theme_manager.cpp" />
+    <ClCompile Include="src\ui\widgets\command_palette.cpp" />
+    <ClCompile Include="src\ui\widgets\download_banner.cpp" />
+    <ClCompile Include="src\ui\widgets\filmstrip_drawer.cpp" />
+    <ClCompile Include="src\ui\widgets\minimap_rail.cpp" />
+    <ClCompile Include="src\ui\widgets\phase_switcher.cpp" />
+    <ClCompile Include="src\ui\widgets\toast_overlay.cpp" />
+    <ClCompile Include="src\ui\widgets\toggle_switch.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\wizard.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\system.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\models.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\image.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\about.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\edit.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\export.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\file.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\folder.h" />
-    <ClInclude Include="src\core\hardware\system_scanner.h" />
+    <!-- QObject Headers (MOC) -->
+    <QtMoc Include="axis_cleaner.h" />
     <QtMoc Include="src\core\hardware\telemetry.h" />
-    <QtMoc Include="src\core\pipeline\studio_worker.h" />
+    <QtMoc Include="src\core\input\shortcut_mgr.h" />
+    <QtMoc Include="src\core\network\model_downloader.h" />
     <QtMoc Include="src\core\pipeline\batch_worker.h" />
     <QtMoc Include="src\core\pipeline\pipeline_manager.h" />
-    <QtMoc Include="src\core\input\shortcut_mgr.h" />
+    <QtMoc Include="src\core\pipeline\studio_worker.h" />
+    <QtMoc Include="src\ui\canvas\canvas_hud.h" />
+    <QtMoc Include="src\ui\canvas\floating_tool_rail.h" />
+    <QtMoc Include="src\ui\canvas\studio_canvas.h" />
+    <QtMoc Include="src\ui\canvas\welcome_3d_widget.h" />
+    <QtMoc Include="src\ui\dialogs\about_dialog.h" />
+    <QtMoc Include="src\ui\dialogs\export_dialog.h" />
+    <QtMoc Include="src\ui\dialogs\font_vault_dialog.h" />
+    <QtMoc Include="src\ui\dialogs\model_setup_dialog.h" />
+    <QtMoc Include="src\ui\dialogs\settings_dialog.h" />
+    <QtMoc Include="src\ui\models\font_vault.h" />
+    <QtMoc Include="src\ui\models\scanlation_doc.h" />
+    <QtMoc Include="src\ui\panels\inspector_panel.h" />
+    <QtMoc Include="src\ui\panels\redraw_panel.h" />
+    <QtMoc Include="src\ui\panels\top_command_bar.h" />
+    <QtMoc Include="src\ui\panels\translate_panel.h" />
+    <QtMoc Include="src\ui\panels\typeset_panel.h" />
+    <QtMoc Include="src\ui\theme\theme_manager.h" />
+    <QtMoc Include="src\ui\widgets\command_palette.h" />
+    <QtMoc Include="src\ui\widgets\download_banner.h" />
+    <QtMoc Include="src\ui\widgets\filmstrip_drawer.h" />
+    <QtMoc Include="src\ui\widgets\minimap_rail.h" />
+    <QtMoc Include="src\ui\widgets\phase_switcher.h" />
+    <QtMoc Include="src\ui\widgets\toast_overlay.h" />
+    <QtMoc Include="src\ui\widgets\toggle_switch.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Standard Headers -->
+    <ClInclude Include="src\core\hardware\system_scanner.h" />
+    <ClInclude Include="src\core\image_ops\adaptive_cleaner.h" />
+    <ClInclude Include="src\core\image_ops\bubble_geometry.h" />
     <ClInclude Include="src\core\image_ops\cv_painter.h" />
-    <ClInclude Include="src\core\image_ops\inpaint_router.h" />
+    <ClInclude Include="src\core\pipeline\ai_backend.h" />
     <ClInclude Include="src\core\pipeline\ai_types.h" />
     <ClInclude Include="src\core\pipeline\task_queue.h" />
     <ClInclude Include="src\core\state\history_stack.h" />
     <ClInclude Include="src\core\state\session_data.h" />
+    <ClInclude Include="src\core\translation\google_translator.h" />
     <ClInclude Include="src\diagnostics\logger.h" />
-    <ClInclude Include="src\engine\models\lama_engine.h" />
-    <ClInclude Include="src\engine\models\moebius_engine.h" />
-    <ClInclude Include="src\engine\models\textbpn_engine.h" />
-    <ClInclude Include="src\engine\trt_arch_detector.h" />
-    <ClInclude Include="src\engine\trt_runtime.h" />
+    <ClInclude Include="src\engine\trt_rtx_runtime.h" />
+    <ClInclude Include="src\engine\trt_rtx_backend.h" />
+    <ClInclude Include="src\engine\models\rfdetr_runner.h" />
+    <ClInclude Include="src\engine\models\hisam_runner.h" />
+    <ClInclude Include="src\engine\models\patchwiper_runner.h" />
+    <ClInclude Include="src\engine\models\ocr_runner.h" />
+    <ClInclude Include="src\engine\models\lama_runner.h" />
+    <ClInclude Include="src\engine\models\moebius_runner.h" />
     <ClInclude Include="src\storage\config_mgr.h" />
     <ClInclude Include="src\storage\psd_exporter.h" />
     <ClInclude Include="src\storage\workspace.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\help.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\settings.h" />
-    <QtMoc Include="src\studio\panels\topbar_actions\view.h" />
-    <QtMoc Include="src\studio\panels\bars\left_toolbar.h" />
-    <QtMoc Include="src\studio\panels\bars\right_ai_panel.h" />
-    <QtMoc Include="src\studio\panels\bars\status_bar.h" />
-    <QtMoc Include="src\studio\panels\bars\top_bar.h" />
-    <QtMoc Include="src\studio\panels\tabs\gallery_tab.h" />
-    <QtMoc Include="src\studio\panels\tabs\studio_tab.h" />
-    <QtMoc Include="src\studio\panels\tabs\wizard_tab.h" />
-    <QtMoc Include="src\studio\panels\tabs\transcript_tab.h" />
-    <QtMoc Include="src\studio\widgets\canvas_widget.h" />
+    <ClInclude Include="src\ui\canvas\welcome_3d_props.h" />
+    <ClInclude Include="src\ui\models\text_shaper.h" />
+    <ClInclude Include="src\ui\theme\icons.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Resources, Assets & Project Config -->
+    <QtRcc Include="axis_cleaner.qrc" />
+    <ResourceCompile Include="axis_cleaner.rc" />
+    <None Include="axis_cleaner.ico" />
+    <None Include="assets\axis_cleaner.png" />
+    <None Include="assets\3d\2b_albedo.png" />
+    <None Include="assets\3d\2b_hq.axmesh" />
+    <None Include="assets\3d\2b_normal.png" />
+    <None Include="assets\3d\2b_orm.png" />
+    <None Include="assets\3d\nier_grass_atlas.png" />
+    <None Include="assets\3d\nier_ground_tex.png" />
+    <None Include="assets\3d\pod_042.axprop" />
+    <None Include="assets\3d\pod_albedo.png" />
+    <None Include="assets\3d\pod_normal.png" />
+    <None Include="assets\3d\pod_orm.png" />
+    <None Include="assets\3d\vc_albedo.png" />
+    <None Include="assets\3d\vc_normal.png" />
+    <None Include="assets\3d\vc_orm.png" />
+    <None Include="assets\3d\virtuous_contract.axprop" />
+    <None Include=".gitattributes" />
+    <None Include=".gitignore" />
+    <None Include="axis_deps.template.props" />
+    <None Include="LICENSE.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Condition="Exists('$(QtMsBuild)\qt.targets')">

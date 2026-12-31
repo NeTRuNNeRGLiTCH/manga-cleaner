@@ -1,6 +1,7 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <!-- Top-Level Filters -->
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>qml;cpp;c;cc;cxx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -11,151 +12,138 @@
     </Filter>
     <Filter Include="Resource Files">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
-      <Extensions>qrc;rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+      <Extensions>qrc;rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;svg;axmesh;axprop</Extensions>
     </Filter>
-    <Filter Include="Form Files">
-      <UniqueIdentifier>{99349809-55BA-4b9d-BF79-8FDBB0286EB3}</UniqueIdentifier>
-      <Extensions>ui</Extensions>
+    <Filter Include="Resource Files\3d">
+      <UniqueIdentifier>{A1B7C408-69F1-4D8C-8F34-5D2A9B1E4C01}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Translation Files">
-      <UniqueIdentifier>{639EADAA-A684-42e4-A9AD-28FC9BCB8F7C}</UniqueIdentifier>
-      <Extensions>ts</Extensions>
+    <Filter Include="Project Files">
+      <UniqueIdentifier>{D8E2193A-4C71-4A12-90B4-7E31C6A5F802}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\engine">
-      <UniqueIdentifier>{111c7e55-9718-43ea-ac9d-84c2173076ae}</UniqueIdentifier>
-    </Filter>
+    <!-- Source Files Hierarchy -->
     <Filter Include="Source Files\core">
       <UniqueIdentifier>{1b47e044-6ed0-4378-8996-a071d5970a1b}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\studio">
-      <UniqueIdentifier>{3d0ce440-6917-4a23-b370-21afdbc3674d}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\storage">
-      <UniqueIdentifier>{4279b61e-f484-44a0-969f-763801a79adf}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\diagnostics">
-      <UniqueIdentifier>{90782ee0-8f69-4077-9e9f-2b6b349ce868}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\studio\widgets">
-      <UniqueIdentifier>{ca22afbf-50ca-4dcc-961b-aef286eaeeca}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\studio\panels">
-      <UniqueIdentifier>{56db9a8d-1a56-4c4d-8f2c-767af3750414}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\studio\panels\bars">
-      <UniqueIdentifier>{4da26ee9-c13c-41a0-a05e-18ec8fd5208d}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\studio\panels\tabs">
-      <UniqueIdentifier>{9720f99a-0e90-49fc-88b3-64c90d675461}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\studio\panels\topbar_actions">
-      <UniqueIdentifier>{c4a05743-8a95-4a6a-aeb4-fa8ff6512e29}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\studio\panels\topbar_actions\settings_controllers">
-      <UniqueIdentifier>{be67d975-0537-48e7-a2ea-16f225172b7b}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\core\hardware">
       <UniqueIdentifier>{b74c672a-2044-4c77-9c11-fa6009de5f9f}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\core\state">
-      <UniqueIdentifier>{d3ea2e64-c618-4fbe-a8be-fd93fa11c23b}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\core\pipeline">
-      <UniqueIdentifier>{2e4ba10c-92a8-4272-a212-e025b5929720}</UniqueIdentifier>
+    <Filter Include="Source Files\core\image_ops">
+      <UniqueIdentifier>{42f31f3f-d27c-43a9-a647-847b951a5745}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\core\input">
       <UniqueIdentifier>{8780b195-4f25-4847-a890-98f62e88fca3}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\core\image_ops">
-      <UniqueIdentifier>{42f31f3f-d27c-43a9-a647-847b951a5745}</UniqueIdentifier>
+    <Filter Include="Source Files\core\network">
+      <UniqueIdentifier>{4B6C8D9E-1F2A-43B5-9C6D-7E8F9A0B1C2D}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\pipeline">
+      <UniqueIdentifier>{2e4ba10c-92a8-4272-a212-e025b5929720}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\state">
+      <UniqueIdentifier>{d3ea2e64-c618-4fbe-a8be-fd93fa11c23b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\translation">
+      <UniqueIdentifier>{E3F4A5B6-7C8D-4E9F-A0B1-C2D3E4F50617}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\diagnostics">
+      <UniqueIdentifier>{90782ee0-8f69-4077-9e9f-2b6b349ce868}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\engine">
+      <UniqueIdentifier>{111c7e55-9718-43ea-ac9d-84c2173076ae}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\engine\models">
       <UniqueIdentifier>{a69a2a24-9de3-4e70-a042-d12fc40e7b69}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\storage">
+      <UniqueIdentifier>{4279b61e-f484-44a0-969f-763801a79adf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui">
+      <UniqueIdentifier>{3d0ce440-6917-4a23-b370-21afdbc3674d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui\canvas">
+      <UniqueIdentifier>{51F92A4C-9E3B-4A11-B8C2-1D4E7F8A3C10}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui\dialogs">
+      <UniqueIdentifier>{62A83B5D-0F4C-4B22-C9D3-2E5F8A9B4D11}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui\models">
+      <UniqueIdentifier>{73B94C6E-1A5D-4C33-DAE4-3F6A9BAC5E12}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui\panels">
+      <UniqueIdentifier>{84CA5D7F-2B6E-4D44-EBF5-4A7BACBD6F13}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui\theme">
+      <UniqueIdentifier>{95DB6E80-3C7F-4E55-FC06-5B8CBDCE7A14}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ui\widgets">
+      <UniqueIdentifier>{A6EC7F91-4D80-4F66-AD17-6C9DCECF8B15}</UniqueIdentifier>
+    </Filter>
+    <!-- Header Files Hierarchy -->
+    <Filter Include="Header Files\core">
+      <UniqueIdentifier>{B7FD8A02-5E91-4077-BE28-7DAEDFD09C16}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\hardware">
+      <UniqueIdentifier>{C80E9B13-6FA2-4188-CF39-8EBFE0E1AD17}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\image_ops">
+      <UniqueIdentifier>{D91FAC24-70B3-4299-D04A-9FC0F1F2BE18}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\input">
+      <UniqueIdentifier>{EA20BD35-81C4-43AA-E15B-A0D10203CF19}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\network">
+      <UniqueIdentifier>{5C7D9EAF-2A3B-44C6-AD7E-8F9A0B1C2D3E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\pipeline">
+      <UniqueIdentifier>{FB31CE46-92D5-44BB-F26C-B1E21314D01A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\state">
+      <UniqueIdentifier>{0C42DF57-A3E6-45CC-A37D-C2F32425E11B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\translation">
+      <UniqueIdentifier>{F405B6C7-8D9E-4FA0-B1C2-D3E4F5061728}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\diagnostics">
+      <UniqueIdentifier>{1D53E068-B4F7-46DD-B48E-D3043536F21C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\engine">
+      <UniqueIdentifier>{A516C7D8-9EA0-40B1-C2D3-E4F506172839}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\engine\models">
+      <UniqueIdentifier>{B627D8E9-AFB1-41C2-D3E4-F5061728394A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\storage">
+      <UniqueIdentifier>{2E64F179-C508-47EE-C59F-E4154647031D}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui">
+      <UniqueIdentifier>{3F75028A-D619-48FF-D6A0-F5265758141E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\canvas">
+      <UniqueIdentifier>{4086139B-E72A-4900-E7B1-06376869251F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\dialogs">
+      <UniqueIdentifier>{519724AC-F83B-4A11-F8C2-1748797A3620}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\models">
+      <UniqueIdentifier>{62A835BD-094C-4B22-A9D3-28598A8B4721}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\panels">
+      <UniqueIdentifier>{73B946CE-1A5D-4C33-BAE4-396A9B9C5822}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\theme">
+      <UniqueIdentifier>{84CA57DF-2B6E-4D44-CBF5-4A7BACAD6923}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\widgets">
+      <UniqueIdentifier>{95DB68E0-3C7F-4E55-DC06-5B8CBDBE7A24}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
-    <QtRcc Include="axis_cleaner.qrc">
-      <Filter>Resource Files</Filter>
-    </QtRcc>
-    <QtMoc Include="axis_cleaner.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <ClCompile Include="axis_cleaner.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <None Include="axis_cleaner.ico">
-      <Filter>Resource Files</Filter>
-    </None>
-    <ResourceCompile Include="axis_cleaner.rc">
-      <Filter>Resource Files</Filter>
-    </ResourceCompile>
-  </ItemGroup>
-  <ItemGroup>
+    <!-- Source Files -->
     <ClCompile Include="main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="src\studio\panels\bars\left_toolbar.cpp">
-      <Filter>Source Files\studio\panels\bars</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\bars\right_ai_panel.cpp">
-      <Filter>Source Files\studio\panels\bars</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\bars\status_bar.cpp">
-      <Filter>Source Files\studio\panels\bars</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\widgets\canvas_widget.cpp">
-      <Filter>Source Files\studio\widgets</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\tabs\gallery_tab.cpp">
-      <Filter>Source Files\studio\panels\tabs</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\tabs\wizard_tab.cpp">
-      <Filter>Source Files\studio\panels\tabs</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\tabs\transcript_tab.cpp">
-      <Filter>Source Files\studio\panels\tabs</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\tabs\studio_tab.cpp">
-      <Filter>Source Files\studio\panels\tabs</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\about.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\edit.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\export.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\file.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\folder.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\help.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\settings.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\view.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\bars\top_bar.cpp">
-      <Filter>Source Files\studio\panels\bars</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\models.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions\settings_controllers</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\image.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions\settings_controllers</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\system.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions\settings_controllers</Filter>
-    </ClCompile>
-    <ClCompile Include="src\studio\panels\topbar_actions\settings_controllers\wizard.cpp">
-      <Filter>Source Files\studio\panels\topbar_actions\settings_controllers</Filter>
+    <ClCompile Include="axis_cleaner.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\core\hardware\system_scanner.cpp">
       <Filter>Source Files\core\hardware</Filter>
@@ -163,16 +151,22 @@
     <ClCompile Include="src\core\hardware\telemetry.cpp">
       <Filter>Source Files\core\hardware</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\state\history_stack.cpp">
-      <Filter>Source Files\core\state</Filter>
+    <ClCompile Include="src\core\image_ops\adaptive_cleaner.cpp">
+      <Filter>Source Files\core\image_ops</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\state\session_data.cpp">
-      <Filter>Source Files\core\state</Filter>
+    <ClCompile Include="src\core\image_ops\bubble_geometry.cpp">
+      <Filter>Source Files\core\image_ops</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\pipeline\studio_worker.cpp">
-      <Filter>Source Files\core\pipeline</Filter>
+    <ClCompile Include="src\core\image_ops\cv_painter.cpp">
+      <Filter>Source Files\core\image_ops</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\pipeline\task_queue.cpp">
+    <ClCompile Include="src\core\input\shortcut_mgr.cpp">
+      <Filter>Source Files\core\input</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\network\model_downloader.cpp">
+      <Filter>Source Files\core\network</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\pipeline\ai_backend.cpp">
       <Filter>Source Files\core\pipeline</Filter>
     </ClCompile>
     <ClCompile Include="src\core\pipeline\batch_worker.cpp">
@@ -181,20 +175,47 @@
     <ClCompile Include="src\core\pipeline\pipeline_manager.cpp">
       <Filter>Source Files\core\pipeline</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\input\shortcut_mgr.cpp">
-      <Filter>Source Files\core\input</Filter>
+    <ClCompile Include="src\core\pipeline\studio_worker.cpp">
+      <Filter>Source Files\core\pipeline</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\image_ops\cv_painter.cpp">
-      <Filter>Source Files\core\image_ops</Filter>
+    <ClCompile Include="src\core\pipeline\task_queue.cpp">
+      <Filter>Source Files\core\pipeline</Filter>
     </ClCompile>
-    <ClCompile Include="src\engine\models\esrgan_engine.cpp">
-      <Filter>Source Files\engine\models</Filter>
+    <ClCompile Include="src\core\state\history_stack.cpp">
+      <Filter>Source Files\core\state</Filter>
     </ClCompile>
-    <ClCompile Include="src\engine\models\textbpn_engine.cpp">
-      <Filter>Source Files\engine\models</Filter>
+    <ClCompile Include="src\core\state\session_data.cpp">
+      <Filter>Source Files\core\state</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\translation\google_translator.cpp">
+      <Filter>Source Files\core\translation</Filter>
     </ClCompile>
     <ClCompile Include="src\diagnostics\logger.cpp">
       <Filter>Source Files\diagnostics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\trt_rtx_runtime.cpp">
+      <Filter>Source Files\engine</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\trt_rtx_backend.cpp">
+      <Filter>Source Files\engine</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\models\rfdetr_runner.cpp">
+      <Filter>Source Files\engine\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\models\hisam_runner.cpp">
+      <Filter>Source Files\engine\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\models\patchwiper_runner.cpp">
+      <Filter>Source Files\engine\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\models\ocr_runner.cpp">
+      <Filter>Source Files\engine\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\models\lama_runner.cpp">
+      <Filter>Source Files\engine\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\engine\models\moebius_runner.cpp">
+      <Filter>Source Files\engine\models</Filter>
     </ClCompile>
     <ClCompile Include="src\storage\config_mgr.cpp">
       <Filter>Source Files\storage</Filter>
@@ -205,156 +226,330 @@
     <ClCompile Include="src\storage\workspace.cpp">
       <Filter>Source Files\storage</Filter>
     </ClCompile>
-    <ClCompile Include="src\engine\models\moebius_engine.cpp">
-      <Filter>Source Files\engine\models</Filter>
+    <ClCompile Include="src\ui\canvas\canvas_hud.cpp">
+      <Filter>Source Files\ui\canvas</Filter>
     </ClCompile>
-    <ClCompile Include="src\engine\trt_arch_detector.cpp">
-      <Filter>Source Files\engine</Filter>
+    <ClCompile Include="src\ui\canvas\floating_tool_rail.cpp">
+      <Filter>Source Files\ui\canvas</Filter>
     </ClCompile>
-    <ClCompile Include="src\engine\trt_runtime.cpp">
-      <Filter>Source Files\engine</Filter>
+    <ClCompile Include="src\ui\canvas\studio_canvas.cpp">
+      <Filter>Source Files\ui\canvas</Filter>
     </ClCompile>
-    <ClCompile Include="src\engine\models\lama_engine.cpp">
-      <Filter>Source Files\engine\models</Filter>
+    <ClCompile Include="src\ui\canvas\welcome_3d_props.cpp">
+      <Filter>Source Files\ui\canvas</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\canvas\welcome_3d_widget.cpp">
+      <Filter>Source Files\ui\canvas</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\dialogs\about_dialog.cpp">
+      <Filter>Source Files\ui\dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\dialogs\export_dialog.cpp">
+      <Filter>Source Files\ui\dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\dialogs\font_vault_dialog.cpp">
+      <Filter>Source Files\ui\dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\dialogs\model_setup_dialog.cpp">
+      <Filter>Source Files\ui\dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\dialogs\settings_dialog.cpp">
+      <Filter>Source Files\ui\dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\models\font_vault.cpp">
+      <Filter>Source Files\ui\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\models\scanlation_doc.cpp">
+      <Filter>Source Files\ui\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\models\text_shaper.cpp">
+      <Filter>Source Files\ui\models</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\panels\inspector_panel.cpp">
+      <Filter>Source Files\ui\panels</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\panels\redraw_panel.cpp">
+      <Filter>Source Files\ui\panels</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\panels\top_command_bar.cpp">
+      <Filter>Source Files\ui\panels</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\panels\translate_panel.cpp">
+      <Filter>Source Files\ui\panels</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\panels\typeset_panel.cpp">
+      <Filter>Source Files\ui\panels</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\theme\icons.cpp">
+      <Filter>Source Files\ui\theme</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\theme\theme_manager.cpp">
+      <Filter>Source Files\ui\theme</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\widgets\command_palette.cpp">
+      <Filter>Source Files\ui\widgets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\widgets\download_banner.cpp">
+      <Filter>Source Files\ui\widgets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\widgets\filmstrip_drawer.cpp">
+      <Filter>Source Files\ui\widgets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\widgets\minimap_rail.cpp">
+      <Filter>Source Files\ui\widgets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\widgets\phase_switcher.cpp">
+      <Filter>Source Files\ui\widgets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\widgets\toast_overlay.cpp">
+      <Filter>Source Files\ui\widgets</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\widgets\toggle_switch.cpp">
+      <Filter>Source Files\ui\widgets</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="src\studio\style.qss">
-      <Filter>Header Files</Filter>
-    </None>
-    <None Include=".github\copilot-instructions.md" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="src\core\hardware\system_scanner.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\state\session_data.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\state\history_stack.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\pipeline\ai_types.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\pipeline\task_queue.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\image_ops\cv_painter.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\image_ops\inpaint_router.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\engine\models\esrgan_engine.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\engine\models\textbpn_engine.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\diagnostics\logger.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\storage\config_mgr.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\storage\psd_exporter.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\storage\workspace.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\engine\trt_arch_detector.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\engine\trt_runtime.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\engine\models\moebius_engine.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="src\engine\models\lama_engine.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-  </ItemGroup>
-  <ItemGroup>
-    <QtMoc Include="src\studio\panels\bars\status_bar.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\bars\left_toolbar.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\bars\top_bar.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\bars\right_ai_panel.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\tabs\studio_tab.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\tabs\wizard_tab.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\tabs\gallery_tab.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\tabs\transcript_tab.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\widgets\canvas_widget.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\file.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\edit.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\view.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\folder.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\export.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\about.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\settings.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\models.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\system.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\image.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\settings_controllers\wizard.h">
+    <!-- Header Files (MOC) -->
+    <QtMoc Include="axis_cleaner.h">
       <Filter>Header Files</Filter>
     </QtMoc>
     <QtMoc Include="src\core\hardware\telemetry.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\core\pipeline\studio_worker.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\core\pipeline\batch_worker.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <QtMoc Include="src\core\pipeline\pipeline_manager.h">
-      <Filter>Header Files</Filter>
+      <Filter>Header Files\core\hardware</Filter>
     </QtMoc>
     <QtMoc Include="src\core\input\shortcut_mgr.h">
-      <Filter>Header Files</Filter>
+      <Filter>Header Files\core\input</Filter>
     </QtMoc>
-    <QtMoc Include="src\studio\panels\topbar_actions\help.h">
-      <Filter>Header Files</Filter>
+    <QtMoc Include="src\core\network\model_downloader.h">
+      <Filter>Header Files\core\network</Filter>
     </QtMoc>
+    <QtMoc Include="src\core\pipeline\batch_worker.h">
+      <Filter>Header Files\core\pipeline</Filter>
+    </QtMoc>
+    <QtMoc Include="src\core\pipeline\pipeline_manager.h">
+      <Filter>Header Files\core\pipeline</Filter>
+    </QtMoc>
+    <QtMoc Include="src\core\pipeline\studio_worker.h">
+      <Filter>Header Files\core\pipeline</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\canvas\canvas_hud.h">
+      <Filter>Header Files\ui\canvas</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\canvas\floating_tool_rail.h">
+      <Filter>Header Files\ui\canvas</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\canvas\studio_canvas.h">
+      <Filter>Header Files\ui\canvas</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\canvas\welcome_3d_widget.h">
+      <Filter>Header Files\ui\canvas</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\dialogs\about_dialog.h">
+      <Filter>Header Files\ui\dialogs</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\dialogs\export_dialog.h">
+      <Filter>Header Files\ui\dialogs</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\dialogs\font_vault_dialog.h">
+      <Filter>Header Files\ui\dialogs</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\dialogs\model_setup_dialog.h">
+      <Filter>Header Files\ui\dialogs</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\dialogs\settings_dialog.h">
+      <Filter>Header Files\ui\dialogs</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\models\font_vault.h">
+      <Filter>Header Files\ui\models</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\models\scanlation_doc.h">
+      <Filter>Header Files\ui\models</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\panels\inspector_panel.h">
+      <Filter>Header Files\ui\panels</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\panels\redraw_panel.h">
+      <Filter>Header Files\ui\panels</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\panels\top_command_bar.h">
+      <Filter>Header Files\ui\panels</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\panels\translate_panel.h">
+      <Filter>Header Files\ui\panels</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\panels\typeset_panel.h">
+      <Filter>Header Files\ui\panels</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\theme\theme_manager.h">
+      <Filter>Header Files\ui\theme</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\widgets\command_palette.h">
+      <Filter>Header Files\ui\widgets</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\widgets\download_banner.h">
+      <Filter>Header Files\ui\widgets</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\widgets\filmstrip_drawer.h">
+      <Filter>Header Files\ui\widgets</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\widgets\minimap_rail.h">
+      <Filter>Header Files\ui\widgets</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\widgets\phase_switcher.h">
+      <Filter>Header Files\ui\widgets</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\widgets\toast_overlay.h">
+      <Filter>Header Files\ui\widgets</Filter>
+    </QtMoc>
+    <QtMoc Include="src\ui\widgets\toggle_switch.h">
+      <Filter>Header Files\ui\widgets</Filter>
+    </QtMoc>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Header Files (Standard) -->
+    <ClInclude Include="src\core\hardware\system_scanner.h">
+      <Filter>Header Files\core\hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\image_ops\adaptive_cleaner.h">
+      <Filter>Header Files\core\image_ops</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\image_ops\bubble_geometry.h">
+      <Filter>Header Files\core\image_ops</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\image_ops\cv_painter.h">
+      <Filter>Header Files\core\image_ops</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\pipeline\ai_backend.h">
+      <Filter>Header Files\core\pipeline</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\pipeline\ai_types.h">
+      <Filter>Header Files\core\pipeline</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\pipeline\task_queue.h">
+      <Filter>Header Files\core\pipeline</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\state\history_stack.h">
+      <Filter>Header Files\core\state</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\state\session_data.h">
+      <Filter>Header Files\core\state</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\translation\google_translator.h">
+      <Filter>Header Files\core\translation</Filter>
+    </ClInclude>
+    <ClInclude Include="src\diagnostics\logger.h">
+      <Filter>Header Files\diagnostics</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\trt_rtx_runtime.h">
+      <Filter>Header Files\engine</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\trt_rtx_backend.h">
+      <Filter>Header Files\engine</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\models\rfdetr_runner.h">
+      <Filter>Header Files\engine\models</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\models\hisam_runner.h">
+      <Filter>Header Files\engine\models</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\models\patchwiper_runner.h">
+      <Filter>Header Files\engine\models</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\models\ocr_runner.h">
+      <Filter>Header Files\engine\models</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\models\lama_runner.h">
+      <Filter>Header Files\engine\models</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\models\moebius_runner.h">
+      <Filter>Header Files\engine\models</Filter>
+    </ClInclude>
+    <ClInclude Include="src\storage\config_mgr.h">
+      <Filter>Header Files\storage</Filter>
+    </ClInclude>
+    <ClInclude Include="src\storage\psd_exporter.h">
+      <Filter>Header Files\storage</Filter>
+    </ClInclude>
+    <ClInclude Include="src\storage\workspace.h">
+      <Filter>Header Files\storage</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\canvas\welcome_3d_props.h">
+      <Filter>Header Files\ui\canvas</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\models\text_shaper.h">
+      <Filter>Header Files\ui\models</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\theme\icons.h">
+      <Filter>Header Files\ui\theme</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Resources & 3D Assets -->
+    <QtRcc Include="axis_cleaner.qrc">
+      <Filter>Resource Files</Filter>
+    </QtRcc>
+    <ResourceCompile Include="axis_cleaner.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <None Include="axis_cleaner.ico">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="assets\axis_cleaner.png">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="assets\3d\2b_albedo.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\2b_hq.axmesh">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\2b_normal.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\2b_orm.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\nier_grass_atlas.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\nier_ground_tex.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\pod_042.axprop">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\pod_albedo.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\pod_normal.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\pod_orm.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\vc_albedo.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\vc_normal.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\vc_orm.png">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <None Include="assets\3d\virtuous_contract.axprop">
+      <Filter>Resource Files\3d</Filter>
+    </None>
+    <!-- Project Files -->
+    <None Include=".gitattributes">
+      <Filter>Project Files</Filter>
+    </None>
+    <None Include=".gitignore">
+      <Filter>Project Files</Filter>
+    </None>
+    <None Include="axis_deps.template.props">
+      <Filter>Project Files</Filter>
+    </None>
+    <None Include="LICENSE.txt">
+      <Filter>Project Files</Filter>
+    </None>
   </ItemGroup>
 </Project>
